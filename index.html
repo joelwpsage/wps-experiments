@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Experiments — Lowveld Drive and the other things we are building</title>
+<meta name="description" content="A sandbox for a browser wildlife game and AI-made conservation films. Experimental work, not an official release.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0c0d1b">
+
+<!-- Open Graph: harmless locally, correct once a domain exists. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Experiments — Lowveld Drive">
+<meta property="og:description" content="Drive a game viewer through a South African reserve, in your browser.">
+<meta property="og:image" content="assets/img/hero-river.jpg">
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230c0d1b'/><path d='M14 66h72' stroke='%23ffad36' stroke-width='9' stroke-linecap='round'/><circle cx='50' cy='38' r='13' fill='%23ffb2c6'/></svg>">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Newsreader:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
+<!-- Bump ?v= whenever you edit the CSS or the JS, so a browser that has
+     already been here picks the change up instead of serving its cached copy. -->
+<link rel="stylesheet" href="assets/styles.css?v=6">
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<!-- ─────────── Announcement bar. Rockstar uses this for a release date.
+                 We use it to say what this is, every single page load. ─────── -->
+<div class="ticker">Experimental · Not an official Wildlife Protection Solutions release · Nothing here is published</div>
+
+<!-- Shown by app.js only when the page has been opened as a file rather than
+     served. The films play either way; the game does not. -->
+<div class="filenote" id="fileNote" hidden></div>
+
+<header class="nav" id="nav">
+  <a class="brand" href="#top">EXPERI<span>MENTS</span></a>
+
+  <button class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks" aria-label="Menu">
+    <span></span><span></span><span></span>
+  </button>
+
+  <nav class="nav-links" id="navLinks" aria-label="Main">
+    <a href="#game">The game</a>
+    <a href="#watch">Watch</a>
+    <a href="#warden">Warden</a>
+    <a href="#shots">Screens</a>
+    <a href="#method">Method</a>
+    <a href="#about">What this is</a>
+  </nav>
+
+  <a class="pill nav-cta" href="play/index.html">Play now</a>
+</header>
+
+<main id="main">
+
+  <!-- ─────────── Hero ─────────────────────────────────────────────────── -->
+  <section class="hero" id="top">
+    <div class="hero__bg" style="background-image:url('assets/img/hero-river.jpg')" id="heroBg" role="img"
+         aria-label="Dawn on a red gravel road through acacia bushveld, purple sky above the horizon."></div>
+    <div class="hero__scrim"></div>
+
+    <div class="wrap hero__inner">
+      <p class="hero__sub">Playable now · In your browser · No download</p>
+      <h1 class="display">Lowveld <em>Drive</em></h1>
+      <p class="hero__blurb">
+        Take the wheel of a game viewer at dawn, keep to the marked roads, and see what the bush
+        gives you. Spot an animal, raise your binoculars, record what it is. Patient driving finds
+        more and scores more — chasing or crowding wildlife costs you.
+      </p>
+      <div class="hero__actions">
+        <a class="pill" href="play/index.html">Start the drive</a>
+        <a class="pill pill--ghost" href="#game">What's in it</a>
+      </div>
+      <div class="hero__meta">
+        <span>Two reserves</span>
+        <span>Real species</span>
+        <span>Keyboard · Touch · Gamepad</span>
+        <span>Works offline</span>
+      </div>
+    </div>
+
+    <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true">
+      <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </section>
+
+  <!-- ─────────── Statement ────────────────────────────────────────────── -->
+  <section class="statement wrap reveal">
+    <p>This is where we put the things that are <b>not finished arguments yet</b>.</p>
+    <p>
+      A wildlife game that teaches you how to watch animals without wrecking the sighting.
+      Films made with AI tools and checked frame by frame. Explainers for software that is
+      still being built. Some of it will end up on the main site. Some of it exists to find
+      out whether it should.
+    </p>
+  </section>
+
+  <!-- ─────────── Showcase ─────────────────────────────────────────────── -->
+  <section class="showcase wrap">
+
+    <article class="card card--tall reveal" id="game">
+      <div class="card__bg" style="background-image:url('assets/img/card-road.jpg')"></div>
+      <div class="card__scrim"></div>
+      <div class="card__body">
+        <p class="eyebrow">The game</p>
+        <h2 class="display">Lowveld Drive</h2>
+        <p>
+          A browser game built for Wildlife Protection Solutions. Two reserves — Knobthorn Bend,
+          invented for the game, and Mongena, a real reserve inside Dinokeng in Gauteng. Dawn,
+          midday or afternoon drives. Dry winter or wet summer. A tracker called Sipho who tells
+          you where the leopard was yesterday.
+        </p>
+        <p>
+          There is a camera with real exposure modes, a field guide, a helicopter, an aerial game
+          count, and conservation moments that unlock genuine WPS footage. It runs from a single
+          HTML file and keeps working with the internet switched off.
+        </p>
+        <div class="card__tags">
+          <span class="tag tag--live">Playable</span>
+          <span class="tag">WebGL2</span>
+          <span class="tag">Single file</span>
+        </div>
+        <a class="pill" href="play/index.html">Play it</a>
+      </div>
+    </article>
+
+    <article class="card reveal" id="films">
+      <div class="card__bg" style="background-image:url('assets/img/card-zebra.jpg')"></div>
+      <div class="card__scrim"></div>
+      <div class="card__body">
+        <p class="eyebrow">Moving pictures</p>
+        <h2 class="display">The films</h2>
+        <p>
+          Conservation stories made with generative tools and then taken apart frame by frame —
+          narration checked against the script word by word, every clip watched for the defects
+          these models reliably produce. The method matters more than the novelty.
+        </p>
+        <div class="card__tags">
+          <span class="tag tag--live">2 films here</span>
+          <span class="tag tag--soon">Unreleased</span>
+        </div>
+        <a class="pill" href="#watch">Watch them</a>
+      </div>
+    </article>
+
+    <article class="card reveal" id="warden">
+      <div class="card__bg" style="background-image:url('assets/img/card-camp.jpg')"></div>
+      <div class="card__scrim"></div>
+      <div class="card__body">
+        <p class="eyebrow">Explainers</p>
+        <h2 class="display">Warden</h2>
+        <p>
+          Warden is the system WPS is building to hold what a reserve knows — what a camera saw,
+          what a model concluded, what a ranger said — and to act on it by rules written in plain
+          English. We are making the film that explains it to people who do not build software.
+        </p>
+        <div class="card__tags">
+          <span class="tag tag--soon">In production</span>
+          <span class="tag">Cut 16</span>
+        </div>
+        <a class="pill pill--ghost" href="#watch">Where the films are</a>
+      </div>
+    </article>
+
+    <div class="pair">
+      <article class="card reveal">
+        <div class="card__bg" style="background-image:url('assets/img/card-aerial.jpg')"></div>
+        <div class="card__scrim"></div>
+        <div class="card__body">
+          <p class="eyebrow">In the game</p>
+          <h2 class="display">Eyes up</h2>
+          <p>A drone and a helicopter, and an aerial game count flown over the reserve.</p>
+        </div>
+      </article>
+      <article class="card reveal">
+        <div class="card__bg" style="background-image:url('assets/img/card-score.jpg')"></div>
+        <div class="card__scrim"></div>
+        <div class="card__body">
+          <p class="eyebrow">Next</p>
+          <h2 class="display">Scores</h2>
+          <p>Trophies and a leaderboard, so a drive can be compared with the one before it.</p>
+          <div class="card__tags"><span class="tag tag--soon">Planned</span></div>
+        </div>
+      </article>
+    </div>
+
+  </section>
+
+  <!-- ─────────── Watch ────────────────────────────────────────────────
+       Built at load from the <script id="filmsData"> block near the bottom
+       of this file. To add a film, edit that block — there is no markup here
+       to touch. ───────────────────────────────────────────────────────── -->
+  <section class="watch wrap" id="watch">
+    <div class="gallery__head reveal">
+      <div>
+        <p class="eyebrow">Watch</p>
+        <h2 class="display">The films</h2>
+      </div>
+      <p class="lede" style="max-width:38ch;margin:0">
+        The cuts themselves are not on this public page. What is here is the list — what
+        exists, how long it runs, and what is coming — so there is something to argue about
+        before anyone decides where the films belong.
+      </p>
+    </div>
+
+    <div class="films" id="filmsGrid">
+      <p class="films__fallback" id="filmsFallback">
+        Loading the film list. If nothing appears, this page has been opened as a file instead
+        of being served — run <code>python3 -m http.server 8791</code> in this folder and open
+        <code>http://127.0.0.1:8791/</code>.
+      </p>
+    </div>
+
+    <div class="watch__foot reveal">
+      <div>
+        <p class="eyebrow">Expected</p>
+        <ul class="expect" id="expectList"></ul>
+      </div>
+      <div>
+        <p class="eyebrow">The channel</p>
+        <p class="watch__note">
+          There is no experimental YouTube channel yet. When there is one, a film plays from it
+          instead of from this folder by putting its video id in the film list at the bottom
+          of <code>index.html</code>.
+          Nothing else on the page changes.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────── Gallery ──────────────────────────────────────────────── -->
+  <section class="gallery wrap" id="shots">
+    <div class="gallery__head reveal">
+      <div>
+        <p class="eyebrow">From the build</p>
+        <h2 class="display">Screens</h2>
+      </div>
+      <p class="lede" style="max-width:34ch;margin:0">Everything below is the game running, not concept art. Click to enlarge.</p>
+    </div>
+
+    <div class="strip" id="strip">
+      <figure class="shot" data-full="assets/img/mg-river.png"><img src="assets/img/mg-river.png" alt="Dawn on the Pienaars River Road, Mongena" loading="lazy"><figcaption>Pienaars River Road · dawn</figcaption></figure>
+      <figure class="shot" data-full="assets/img/arr-driving.png"><img src="assets/img/arr-driving.png" alt="Starting a drive at Mongena with the tracker's first messages" loading="lazy"><figcaption>Sipho, first light</figcaption></figure>
+      <figure class="shot" data-full="assets/img/cam-2-animal.png"><img src="assets/img/cam-2-animal.png" alt="The game viewer parked outside Fig Tree Camp" loading="lazy"><figcaption>Fig Tree Camp</figcaption></figure>
+      <figure class="shot" data-full="assets/img/hunt-cheetah-photo.png"><img src="assets/img/hunt-cheetah-photo.png" alt="The in-game camera scoring a photograph" loading="lazy"><figcaption>The camera scores you</figcaption></figure>
+      <figure class="shot" data-full="assets/img/mg-title.png"><img src="assets/img/mg-title.png" alt="The start screen with reserve, difficulty, season and time of day" loading="lazy"><figcaption>Choosing the drive</figcaption></figure>
+      <figure class="shot" data-full="assets/img/mg-map.png"><img src="assets/img/mg-map.png" alt="The reserve map" loading="lazy"><figcaption>The reserve</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ─────────── Method ───────────────────────────────────────────────
+       The part that is actually worth reading. Every claim here is a thing
+       that runs, not an intention. ─────────────────────────────────────── -->
+  <section class="method" id="method">
+    <div class="wrap">
+      <div class="method__head reveal">
+        <p class="eyebrow">Method</p>
+        <h2 class="display">How a film gets checked</h2>
+        <p class="lede">
+          Generative tools fail in specific, repeatable ways, and they fail quietly — the
+          individual frames look fine. So none of this is left to a careful watch-through.
+        </p>
+      </div>
+
+      <ol class="method__list">
+        <li class="reveal">
+          <span class="method__num">01</span>
+          <h3>The narration is checked against the script, word by word</h3>
+          <p>
+            The finished audio is force-aligned to the written lines. A line that drifts, garbles
+            or goes missing shows up as a number rather than as a feeling. One film had a whole
+            sentence silently dropped by the voice model; this is what caught it.
+          </p>
+        </li>
+        <li class="reveal">
+          <span class="method__num">02</span>
+          <h3>Every shot is watched, not sampled</h3>
+          <p>
+            The failures are known: a subject that changes shape mid-shot, a count that
+            multiplies, a cut that appears inside what should be one continuous take. That last
+            one is the commonest by a wide margin — a single generated shot quietly dissolving
+            into a different place — and checking one frame at a time cannot see it, because
+            every frame on either side of it is a perfectly good picture.
+          </p>
+        </li>
+        <li class="reveal">
+          <span class="method__num">03</span>
+          <h3>Every finished master is scanned for frozen picture</h3>
+          <p>
+            The assembler can hold a single frame for an entire shot using perfectly good source
+            footage, and nothing upstream shows it. A slow aerial makes it almost invisible to
+            the eye, so it is measured instead.
+          </p>
+        </li>
+        <li class="reveal">
+          <span class="method__num">04</span>
+          <h3>A flag is a reason to go and look, never a verdict</h3>
+          <p>
+            These checks over-report, and acting on them automatically would mean re-making good
+            footage. The largest category in one sweep of the whole library turned out to be
+            wrong in every one of the 139 cases that were then checked by hand. So a flag sends
+            a person to the frames. Nothing is re-made on a machine's say-so.
+          </p>
+        </li>
+      </ol>
+
+      <p class="method__coda reveal">
+        Where a film is illustrated with generative tools, it says so on the film itself rather
+        than in a credit at the end.
+      </p>
+    </div>
+  </section>
+
+  <!-- ─────────── Log ──────────────────────────────────────────────────── -->
+  <section class="log wrap" id="log">
+    <div class="gallery__head reveal">
+      <div>
+        <p class="eyebrow">Log</p>
+        <h2 class="display">What changed</h2>
+      </div>
+      <p class="lede" style="max-width:32ch;margin:0">Newest first. Short entries, kept honest.</p>
+    </div>
+
+    <ul class="log__list">
+      <li class="reveal"><time datetime="2026-12-15">15 Dec 2026</time>
+        <p>This site got a film player, and the artwork was re-cropped so the game's own
+        heads-up display is out of the hero and the cards.</p></li>
+      <li class="reveal"><time datetime="2026-12-10">10 Dec 2026</time>
+        <p>Warden reached cut 16 and was accepted. Sixteen cuts is not a sign of trouble —
+        most of them were one fix each.</p></li>
+      <li class="reveal"><time datetime="2026-12-10">10 Dec 2026</time>
+        <p>The Lowveld Drive reel reached v7. The cinema inside the game now plays the
+        Wildlife Protection Solutions channel rather than a fixed list.</p></li>
+      <li class="reveal"><time datetime="2026-12-09">9 Dec 2026</time>
+        <p>Mongena, the real reserve in the game, finished at 70 species.</p></li>
+    </ul>
+  </section>
+
+  <!-- ─────────── What this is. Palette and voice change here on purpose. ─ -->
+  <section class="about" id="about">
+    <p class="about__band">This is an experimental site. It is not wildlifeprotectionsolutions.org and it does not speak for WPS.</p>
+
+    <div class="wrap">
+      <h2>What this is, plainly</h2>
+
+      <div class="about__grid">
+        <div>
+          <h3>Why it exists separately</h3>
+          <p>
+            A sandbox lets you try something and find out it was a bad idea without that happening
+            on the organisation's front door. The game, the AI-made films and the software
+            explainers all need somewhere to be seen and argued about before anyone decides
+            whether they belong on the main site.
+          </p>
+        </div>
+        <div>
+          <h3>About the AI work</h3>
+          <p>
+            Some of the films here are illustrated with generative tools. Where that is true it is
+            said on the film, not buried in a credit. Narration is checked against the written
+            script word by word, and every shot is watched for the specific failures these models
+            produce — subjects that change shape mid-shot, counts that multiply, cuts that appear
+            inside what should be one continuous take.
+          </p>
+        </div>
+        <div>
+          <h3>About the game</h3>
+          <p>
+            Lowveld Drive is built to be played and to teach the same thing at once: that you see
+            more by driving slowly and keeping your distance. Crowding an animal or chasing it
+            costs you points, because it costs you the sighting. One of its two reserves is real,
+            and the roads in it are invented.
+          </p>
+        </div>
+        <div>
+          <h3>Who made it</h3>
+          <p>
+            Built by Joel Perkins with Dave Weidner. Wildlife Protection Solutions is a 501(c)(3)
+            that builds free software for protected-area teams —
+            <a href="https://www.wildlifeprotectionsolutions.org/" rel="noopener">see the real site</a>
+            for the work that is actually deployed in the field.
+          </p>
+        </div>
+      </div>
+
+      <p class="note">
+        <strong>Placeholder:</strong> the name <em>EXPERIMENTS</em> in the corner is a stand-in.
+        It appears four times in <code>index.html</code> — the page title, the header, the footer
+        and this note — so <code>grep -n EXPERI index.html</code> finds every one of them once
+        you and Dave pick the real name.
+      </p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="wrap foot__grid">
+      <div>
+        <a class="brand" href="#top" style="font-size:1.9rem">EXPERI<span>MENTS</span></a>
+        <small style="margin-top:1rem">
+          An experimental sandbox. Not an official release, and not a statement from Wildlife
+          Protection Solutions. Game footage is the game running. Film work is unpublished.
+        </small>
+      </div>
+      <ul>
+        <li><a href="play/index.html">Play Lowveld Drive</a></li>
+        <li><a href="#watch">Watch the films</a></li>
+        <li><a href="#method">How a film gets checked</a></li>
+        <li><a href="#shots">Screens</a></li>
+        <li><a href="#log">Log</a></li>
+        <li><a href="#about">What this is</a></li>
+        <li><a href="https://www.wildlifeprotectionsolutions.org/" rel="noopener">WPS</a></li>
+      </ul>
+    </div>
+  </footer>
+
+</main>
+
+<!-- ─────────── Lightbox ───────────────────────────────────────────────── -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged screenshot" hidden>
+  <button class="lightbox__close" id="lightboxClose" aria-label="Close">&times;</button>
+  <div>
+    <img id="lightboxImg" src="" alt="">
+    <p class="lightbox__cap" id="lightboxCap"></p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     THE FILM LIST — this is the file you edit to add, remove or reorder a
+     film. It lives here, inside the page, rather than in a separate .json so
+     that the site works when index.html is simply double-clicked. A browser
+     refuses to fetch a sibling file from a file:// page; it has no objection
+     to reading a block that is already in the document.
+
+     A record:
+       id        short slug, unique; also the deep link  #watch=<id>
+       title     what it is called
+       subtitle  one short line under the title                      (optional)
+       blurb     a sentence or two, shown beside the player
+       duration  "mm:ss" — displayed only, nothing reads it
+       date      ISO date of THIS cut
+       status    "unreleased" | "draft" | "public"   (drives the chip)
+       poster    path to a 16:9 JPG
+       src       path to a local MP4, or null
+       youtube   an 11-character video id, or null. If set it WINS over src and
+                 the player embeds youtube-nocookie.com instead of the file.
+       ai        true if the pictures were made with generative tools
+       download  true to offer the file for download under the player
+       held      a sentence explaining where the film is, used when both src
+                 and youtube are null. The card then shows as "Not on this
+                 site" and does not open a player. Set src back and delete
+                 this to publish the film itself.
+       note      for whoever maintains the site; shown nowhere
+     ══════════════════════════════════════════════════════════════════════ -->
+<script type="application/json" id="filmsData">
+{
+  "films": [
+    {
+      "id": "warden",
+      "title": "Warden",
+      "subtitle": "What a reserve already knows, and what it could do about it",
+      "blurb": "Rules written in plain English, acting on what the cameras and the people on the ground already see. Made to explain the idea to someone who does not build software.",
+      "duration": "4:26",
+      "date": "2026-12-10",
+      "status": "unreleased",
+      "poster": "media/films/warden.jpg",
+      "src": null,
+      "youtube": null,
+      "ai": true,
+      "download": false,
+      "held": "Not on this site. Joel sends the cut directly \u2014 it is unreleased, and this page is public.",
+      "note": "v16 — the cut Joel accepted. Earlier cuts live in /Volumes/A.I./exports/warden-knockout/."
+    },
+    {
+      "id": "lowveld-reel",
+      "title": "Lowveld Drive",
+      "subtitle": "What the game is for, in two and a half minutes",
+      "blurb": "A walk through the game: the drive, the camera, the field guide, the aerial count, and the cinema in camp that plays real conservation films.",
+      "duration": "2:32",
+      "date": "2026-12-10",
+      "status": "unreleased",
+      "poster": "media/films/lowveld-reel.jpg",
+      "src": null,
+      "youtube": null,
+      "ai": false,
+      "download": false,
+      "held": "Not on this site. Joel sends the reel directly \u2014 it is unreleased, and this page is public.",
+      "note": "reel v7, re-encoded for the web at ~2.6 Mbps. Master is 309 MB in exports/lowveld-reel/."
+    }
+  ],
+  "expected": [
+    "The rest of Dave's Warden explainers, once he says which ones travel",
+    "A humorous short — the register Dog Dribble was reaching for",
+    "Whatever the next film turns out to be"
+  ]
+}
+</script>
+
+<!-- ─────────── Film player ────────────────────────────────────────────── -->
+<div class="player" id="player" role="dialog" aria-modal="true" aria-label="Film player" hidden>
+  <button class="lightbox__close" id="playerClose" aria-label="Close">&times;</button>
+  <div class="player__inner">
+    <div class="player__frame" id="playerFrame"></div>
+    <div class="player__meta">
+      <h3 class="display" id="playerTitle"></h3>
+      <p id="playerBlurb"></p>
+      <p class="player__sub" id="playerSub"></p>
+
+      <!-- Timecoded notes. The point of sending anyone a cut is getting back
+           "at 1:42, the radio shot runs long" — so the player writes the
+           timecode for you and the whole list copies out as plain text. -->
+      <section class="notes" id="notes" aria-label="Notes on this film">
+        <div class="notes__head">
+          <p class="eyebrow" style="margin:0">Your notes</p>
+          <div class="notes__actions">
+            <button type="button" class="pill pill--ghost pill--sm" id="noteAdd">
+              Note this moment <kbd>N</kbd>
+            </button>
+            <button type="button" class="pill pill--ghost pill--sm" id="noteCopy">Copy all</button>
+            <button type="button" class="notes__clear" id="noteClear">Clear</button>
+          </div>
+        </div>
+        <ul class="notes__list" id="noteList"></ul>
+        <p class="notes__empty" id="noteEmpty">
+          Nothing yet. Play the film and press <kbd>N</kbd> at the moment you want to talk
+          about — the time is written for you, and the film pauses so you can type. Notes stay
+          in this browser; <b>Copy all</b> gives you a block to paste into an email.
+        </p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="assets/app.js?v=6"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+# ─── THE FILMS ARE DELIBERATELY NOT IN THIS REPOSITORY ──────────────────────
+# GitHub Pages serves a PUBLIC site. Both cuts in media/films/ are unreleased,
+# so they stay on the SSD and are sent to people directly. The film list in
+# index.html has "src": null for each of them, which makes the Watch cards
+# render as "Not on this site" rather than as broken players.
+#
+# To publish a film later: either put its YouTube id in the film list (best —
+# the file still never lives here), or delete the matching line below, set
+# "src" back to the path, and push. The posters ARE committed: they are single
+# frames, and without them the Watch section has nothing to show.
+media/films/*.mp4
+media/films/*.mov
+media/films/*.MOV
+
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Scratch
+_upload/
+*.zip
+
+# ─── REAL WPS FIELD FOOTAGE — held back pending Joel's call ─────────────────
+# Unlike everything else in play/media/wild/ (which is AI-generated and
+# labelled as such), these two are real Wildlife Protection Solutions field
+# footage: a white rhino dehorning and a zebra relocation. GPS and all
+# metadata were stripped atom-by-atom and the reserve is deliberately unnamed
+# — see play/media/README.md — but publishing them is an organisational call,
+# not a site call. The game handles their absence: the vet panel says the
+# video is not included in this copy.
+play/media/rhino-dehorning.*
+play/media/zebra-vet.*
