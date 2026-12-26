@@ -2852,7 +2852,7 @@ void main(){
   X.DARK = DARK; X.HORN = HORN; X.WHITE = WHITE;
 })();
 
-/* ==== src/20-data-mammals.js — 31 Lowveld mammals: field-guide text, ecology, model specs ====
+/* ==== src/20-data-mammals.js — 36 Lowveld mammals: field-guide text, ecology, model specs ====
    The last three are deliberately small. Almost everything in a reserve is, and a game whose
    smallest mammal was a vervet was quietly teaching that the bush is made of large animals. */
 'use strict';
@@ -2868,6 +2868,30 @@ void main(){
     x.strokeStyle = css(col, alpha === undefined ? 1 : alpha); x.lineWidth = lw; x.lineCap = 'round';
     for (const fx of xs) { const px = fx * w; x.beginPath(); x.moveTo(px + (r() - 0.5) * wob, h * y0); x.quadraticCurveTo(px + (r() - 0.5) * wob * 2.5, h * (y0 + y1) / 2, px + (r() - 0.5) * wob, h * y1); x.stroke(); }
   });
+  /* Overlapping rows of keratin scales, for the one animal in this file that wears armour.
+     Like stripes(), this works in PIXELS on the 256-wide painter canvas, not in fractions, and
+     like every painter here it does nothing at all unless the model sets texBody. The unwrap
+     puts x = 0 at the RUMP, and a pangolin's scales overlap pointing BACKWARDS -- so the free
+     edge of each scale faces the rump, which is -x, and that is the edge that catches the light. */
+  const scaleRows = (P, region, col, edge, rows, perRow) => P.draw(region, (x, w, h, r) => {
+    const rh = h / rows;
+    for (let i = 0; i < rows; i++) {
+      const y = (i + 0.5) * rh, stagger = (i % 2) * 0.5;
+      for (let j = -1; j < perRow + 1; j++) {
+        const cx = ((j + stagger) / perRow) * w, sw = (w / perRow) * 0.62, sh2 = rh * 0.78;
+        const jx = (r() - 0.5) * sw * 0.12, jy = (r() - 0.5) * sh2 * 0.12;
+        x.beginPath();
+        x.moveTo(cx + sw + jx, y + jy);                       // the buried tip, toward the tail
+        x.quadraticCurveTo(cx + jx, y - sh2 * 0.62 + jy, cx - sw * 0.75 + jx, y + jy);
+        x.quadraticCurveTo(cx + jx, y + sh2 * 0.62 + jy, cx + sw + jx, y + jy);
+        x.closePath();
+        x.fillStyle = css(mix(col, [0.1, 0.09, 0.08], 0.1 + 0.16 * r()));
+        x.fill();
+        x.strokeStyle = css(edge, 0.85); x.lineWidth = 1.4; x.stroke();
+      }
+    }
+  });
+
   const dots = (P, region, col, pts, rad) => P.draw(region, (x, w, h) => { x.fillStyle = css(col); for (const p of pts) { x.beginPath(); x.arc(p[0] * w, p[1] * h, rad * (p[2] || 1), 0, U.TAU); x.fill(); } });
   const texImpala = (P) => {
     P.grad('body', [[0, [0.60, 0.34, 0.16]], [0.33, [0.64, 0.38, 0.19]], [0.41, [0.78, 0.59, 0.37]], [0.66, [0.80, 0.63, 0.41]], [0.74, WH], [1, WH]]);
@@ -3866,6 +3890,77 @@ void main(){
         leg: { rf: [0.050, 0.034], rh: [0.062, 0.036], foot: 1.5, toe: 0.026, hoofAt: 0.86, muscle: 1.3 },
         tail: { len: 0.46, r: 0.085, type: 'short', col: [0.72, 0.65, 0.56], ang: -4 },
         col: { base: [0.70, 0.63, 0.54], back: [0.64, 0.57, 0.49], belly: [0.76, 0.70, 0.62], legs: [0.52, 0.46, 0.40], face: [0.74, 0.68, 0.60], nose: [0.40, 0.33, 0.29], ear: [0.66, 0.59, 0.52] } },
+      juv: { scale: 0.45 },
+    },
+  });
+
+  /* ================= Temminck's pangolin =================
+     The only mammal in this file whose defining mark is a GAIT. Temminck's is the one pangolin
+     that habitually walks on its hind legs, forelimbs carried clear of the ground and the tail
+     held up behind as a counterweight -- the pelvis is built for it, more vertical and with a
+     more prominent tuber coxae than the other pangolins. The quad rig cannot walk an animal
+     bipedally, so the stance is carried by sitUpright/sitPitch (the same field the mongooses
+     stand up with) and the gait is named in the marks, where the player reads it.
+
+     TRAP-ONLY, like the aardvark and the porcupine above. ab: 0 keeps it off the drive
+     entirely. A pangolin you meet from a vehicle would be a lie about the animal: they are
+     nocturnal, solitary and genuinely almost never seen, which is part of why the species is
+     in the trouble it is in. The camera trap is where it belongs, and finding one there should
+     feel like what it is.
+
+     SOURCED: head-body 45-55 cm and tail 40-52 cm (Skinner & Chimimba via the Mammal Species
+     account); mass 4.6-17 kg with males roughly double females; wholly myrmecophagous and
+     prey-selective; shelters in burrows dug by OTHER animals rather than its own; and the
+     Kalahari tracking study (13 animals) found them more day-active in winter and almost
+     entirely nocturnal in summer -- there is no per-season time field in this schema, so that
+     one lives in `where`, where it is read rather than simulated.
+     DERIVED: shoulder height. No source gives one, so 0.22 is scaled off the head-body length
+     and the published photographs. It is the only figure here that is not sourced. */
+  SP.push({
+    id: 'pangolin', group: 'mammal', name: 'Temminck\u2019s pangolin', sci: 'Smutsia temminckii', genus: 'Smutsia', family: 'Manidae', familyName: 'Pangolins', order: 'Pholidota',
+    rarity: 'rare', stats: 'Head-body 45\u201355 cm \u00b7 tail 40\u201352 cm \u00b7 4.6\u201317 kg',
+    blurb: 'An animal made of overlapping scales that walks upright on its hind legs \u2014 and the most trafficked wild mammal on earth.',
+    marks: ['Large overlapping brown scales over the whole back, flanks and tail', 'Walks on its HIND LEGS, forelimbs held up clear of the ground, tail out behind for balance', 'Small conical head with no external ears, and no teeth at all', 'Thick tapering tail nearly as long as the body, carried just off the ground', 'Rolls into a tight armoured ball when alarmed instead of running'],
+    sex: { vis: 'none', text: 'Males are close to twice the weight of females, but you cannot call that on one animal with nothing beside it. Record Unsure.' },
+    age: { vis: 'obvious', text: 'A youngster rides on the base of its mother\u2019s tail. On its own it is simply a smaller version, with paler, softer-edged scales.' },
+    where: 'Woodland and open savanna with termites to eat, sheltering by day in old aardvark and porcupine burrows \u2014 it does not dig its own. Almost entirely nocturnal in summer, and rather more willing to move by day in the cold of winter.',
+    similar: [['porcupine', 'Porcupine is the other low nocturnal animal of about this size, but its quills are long, loose and banded black-and-white, where a pangolin\u2019s scales lie flat against it like roof tiles.'], ['aardvark', 'Aardvark is far bigger, bare-skinned and pig-like, with enormous rabbit ears a pangolin does not have at all.']],
+    eco: { ab: 0, trap: 0.35, hab: [1, 0.8, 0.4, 0.2, 0.5], water: 0.05, time: [0.3, 0.02, 0.45], night: 1, season: [1, 1], act: 'jackal', alert: 18, flee: 6, walk: 0.5, run: 3, juv: [0.3, 0.5],
+      groups: [[6, ['?', 'a', 1, 1]], [1, ['f', 'a', 1, 1], ['?', 'j', 1, 1]]] },
+    model: {
+      base: { sh: 0.22, rump: 0.235, len: 0.50, chest: 0.135, belly: 0.15, wid: 0.155, bodySq: 2.6,
+        neck: { len: 0.05, r0: 0.075, r1: 0.055, ang: 10, wf: 0.95 },
+        head: { len: 0.11, d: 0.055, w: 0.05, muz: 0.62, muzW: 0.45, ang: -10, eye: 0.022, blunt: true, muzAt: 0.88 },
+        // Temminck's has no pinna at all -- just an ear opening. Near-zero rather than absent,
+        // so nothing downstream has to special-case a missing ear.
+        ear: { len: 0.004, w: 0.006, splay: 70, back: 0, fy: 0.3, fz: 0.5 },
+        leg: { rf: [0.026, 0.018], rh: [0.032, 0.021], foot: 1.2, toe: 0.018, hoofAt: 1.0, muscle: 1.15 },
+        /* Thick, heavy and tapering, carried CLEAR OF THE GROUND behind the animal: the
+           counterweight for the bipedal walk, and half the length of the whole creature.
+           `ang` was set by eye against renders, not reasoned: 14 hangs it straight down like a
+           rope, and past about 70 it swings up and forward over the back as a flat paddle. 62
+           is the one that trails. ⚠ THE TAIL CANNOT BE TEXTURED -- the painter atlas has
+           regions for body, neck, head and leg and none for a tail (MD.UV), so the most
+           heavily scaled part of a pangolin is the one part that cannot carry the pattern.
+           It is coloured a little darker than the coat instead, which reads as the same
+           material at the distance anyone sees this animal. Painting the NECK was tried and
+           reverted: that region's UV is small, so scales at that scale came out as a dark
+           hood and the animal grew a mane it does not have. */
+        tail: { len: 0.42, r: 0.078, type: 'cat', col: [0.38, 0.32, 0.22], tip: [0.30, 0.25, 0.17], ang: 62 },
+        sitUpright: true, sitPitch: 58,
+        col: { base: [0.46, 0.39, 0.27], back: [0.40, 0.34, 0.23], belly: [0.62, 0.56, 0.46], legs: [0.40, 0.34, 0.24], face: [0.56, 0.50, 0.41], nose: [0.30, 0.25, 0.20] },
+        texBody: true,
+        tex: (P) => {
+          P.fill('body', [0.44, 0.37, 0.26]);
+          scaleRows(P, 'body', [0.49, 0.42, 0.29], [0.24, 0.19, 0.12], 9, 13);
+          // the underside is bare skin, not scales: pale, and the one soft part of the animal
+          P.draw('body', (x, w, h) => {
+            const pale = [0.64, 0.58, 0.48], g2 = x.createLinearGradient(0, h * 0.84, 0, h);
+            g2.addColorStop(0, css(pale, 0)); g2.addColorStop(1, css(pale, 0.95));
+            x.fillStyle = g2; x.fillRect(0, h * 0.84, w, h * 0.16);
+          });
+        },
+      },
       juv: { scale: 0.45 },
     },
   });
