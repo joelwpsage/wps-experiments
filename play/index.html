@@ -24723,7 +24723,11 @@ void main(){
 
   /* ---------------- default layouts, built from the reserve itself ---------------- */
   let nextId = 1;
-  const mk = (type, x, z, h) => ({ id: nextId++, type, x: Math.round(x), z: Math.round(z), h: h || 0 });
+  const mk = (type, x, z, h, mine) => {
+    const q = { id: nextId++, type, x: Math.round(x), z: Math.round(z), h: h || 0 };
+    if (mine) q.mine = true;   // set on a drive, not placed here -- drawn amber, and re-importable
+    return q;
+  };
   function layoutObvious() {
     const g = geo(), L = [];
     for (const w of g.waters.slice(0, 5)) { const a = h01(w.x | 0, w.z | 0, 3, 3) * U.TAU, d = w.r + 22; const x = w.x + Math.sin(a) * d, z = w.z - Math.cos(a) * d; L.push(mk('cam', x, z, U.headingTo(w.x - x, w.z - z))); }
@@ -24745,6 +24749,47 @@ void main(){
     }
     L.push(mk('mast', g.hi.x, g.hi.z, U.headingTo(-g.hi.x, -g.hi.z)));
     return L;
+  }
+
+  /* ---------------- the traps the player actually set ----------------
+
+     src/93-camtrap.js is the other half of this idea and the two have never met.
+     A trap is the one thing in the game that works while the player is absent;
+     this sandbox is about what a reserve knows when nobody is watching. Same
+     question, two screens. So let the traps cross over: the ones set on a drive
+     land here at the metre they were left at, aiming the way they were aimed.
+
+     Read the STORE, not CT.traps. CT.load() only runs when a drive starts, so on
+     the title screen CT.traps is empty, or still holds the PREVIOUS reserve's
+     traps -- which would silently put Mongena's cameras on Knobthorn's map. The
+     key expression mirrors CT's own so the two cannot drift apart. */
+  function myTraps() {
+    const CT = LD.camtrap;
+    if (!CT || typeof CT.store !== 'function') return [];
+    let rec = null;
+    try { rec = CT.store()[(GM.cfg && GM.cfg.reserve) || 'knobthorn']; } catch (e) { return []; }
+    if (!rec || !Array.isArray(rec.traps)) return [];
+    return rec.traps.filter((t) => isFinite(t.x) && isFinite(t.z));
+  }
+
+  function importMine() {
+    const mine = myTraps();
+    if (!mine.length) {
+      note('No camera traps set yet. Take one from the bag on a drive, get out on foot and set it \u2014 then it will be here.');
+      return;
+    }
+    /* replace rather than append, so pressing the button twice is not three copies */
+    const added = mine.map((t) => mk('cam', t.x, t.z, t.heading || 0, true));
+    S.layouts[S.slot] = L().filter((q) => !q.mine).concat(added);
+    S.names[S.slot] = S.slot + ' \u2014 with the ' + added.length + ' trap' + (added.length > 1 ? 's' : '') + ' you set';
+    S.sel = null;
+    rerun();
+    /* the finding, stated immediately: a trap deep in the bush is a trap you read tomorrow */
+    const lk = links(S.layouts[S.slot]);
+    const lost = added.filter((q) => !(lk[q.id] && lk[q.id].ok)).length;
+    note(added.length + ' of your traps brought in. ' + (lost
+      ? lost + ' of them cannot reach the lodge, so what ' + (lost > 1 ? 'they see waits' : 'it sees waits') + ' on the SD card until morning.'
+      : 'All of them can reach the lodge.'));
   }
 
   /* ---------------- state ---------------- */
@@ -24951,7 +24996,7 @@ void main(){
   function drawSensor(q, lk, hit, sel) {
     const spec = SPEC[q.type], x = sx(q.x), y = sz(q.z), s = S.view.s;
     const ok = lk && lk.ok, r = Math.max(spec.range * s, q.type === 'cam' ? 9 : 6);
-    const base = q.type === 'cam' ? '255,255,255' : q.type === 'rad' ? '170,120,255' : '76,197,216';
+    const base = q.mine ? '255,214,10' : q.type === 'cam' ? '255,255,255' : q.type === 'rad' ? '170,120,255' : '76,197,216';
     cx.beginPath();
     if (spec.fov >= 360) cx.arc(x, y, r, 0, U.TAU);
     else { const a0 = (q.h || 0) - Math.PI / 2 - spec.fov * U.DEG / 2, a1 = a0 + spec.fov * U.DEG; cx.moveTo(x, y); cx.arc(x, y, r, a0, a1); cx.closePath(); }
@@ -25070,12 +25115,24 @@ void main(){
         + (q ? '<div class="card"><strong>' + esc(SPEC[q.type].name) + ' #' + q.id + '</strong> · ' + (lk[q.id] && lk[q.id].ok ? 'linked via ' + esc(lk[q.id].via === 'lodge' ? 'the lodge' : lk[q.id].via === 'own backhaul' ? 'its own backhaul' : 'rad box #' + lk[q.id].via) : '<span style="color:var(--warn)">no radio link</span>')
           + (SPEC[q.type].fov < 360 ? '<br><label class="fine">Facing <input class="hd" type="range" min="0" max="359" step="1" value="' + Math.round(((q.h || 0) / U.DEG + 360) % 360) + '" data-heading></label>' : '')
           + '<p class="fine">' + esc(SPEC[q.type].blurb) + '</p><button class="btn danger" type="button" data-del>Remove</button></div>' : '')
+        + (function () {
+          const have = myTraps().length, shown = L().filter((q) => q.mine).length;
+          const label = !have ? 'Bring in the traps you set'
+            : shown ? 'Bring them in again'
+            : 'Bring in the ' + have + ' trap' + (have > 1 ? 's' : '') + ' you set';
+          return '<h3>Your own traps</h3>'
+            + '<div class="row"><button class="btn" type="button" data-mine>' + label + '</button></div>'
+            + '<p class="fine">' + (have
+              ? 'The camera traps you set out on a drive, dropped on this map at the metre you left them and aiming the way you aimed them. They are drawn in amber.'
+              : 'Set a camera trap on a drive \u2014 one from the bag, on foot \u2014 and it appears here, where you left it.') + '</p>';
+        })()
         + '<h3>Kit</h3>' + ['cam', 'rad', 'mast'].map((k) => '<p class="fine"><strong>' + esc(SPEC[k].name) + '.</strong> ' + esc(SPEC[k].blurb) + '</p>').join('')
         + '<h3>This layout</h3><div class="row"><button class="btn" type="button" data-copy>Copy ' + S.slot + ' → ' + (S.slot === 'A' ? 'B' : 'A') + '</button> <button class="btn" type="button" data-clear>Clear ' + S.slot + '</button> <button class="btn" type="button" data-reset>Reset both</button></div>';
       body.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { S.tool = b.dataset.tool; panel(); }));
+      const mineBtn = body.querySelector('[data-mine]'); if (mineBtn) mineBtn.addEventListener('click', importMine);
       const hd = body.querySelector('[data-heading]'); if (hd) hd.addEventListener('input', () => { q.h = +hd.value * U.DEG; S.result = null; draw(); }), hd.addEventListener('change', rerun);
       const del = body.querySelector('[data-del]'); if (del) del.addEventListener('click', () => { S.layouts[S.slot] = L().filter((x) => x !== q); S.sel = null; rerun(); });
-      body.querySelector('[data-copy]').addEventListener('click', () => { const o = S.slot === 'A' ? 'B' : 'A'; S.layouts[o] = L().map((s) => mk(s.type, s.x, s.z, s.h)); S.names[o] = 'copy of ' + S.slot; rerun(); note('Copied ' + S.slot + ' into ' + o + '.'); });
+      body.querySelector('[data-copy]').addEventListener('click', () => { const o = S.slot === 'A' ? 'B' : 'A'; S.layouts[o] = L().map((s) => mk(s.type, s.x, s.z, s.h, s.mine)); S.names[o] = 'copy of ' + S.slot; rerun(); note('Copied ' + S.slot + ' into ' + o + '.'); });
       body.querySelector('[data-clear]').addEventListener('click', () => { S.layouts[S.slot] = []; S.names[S.slot] = S.slot + ' — your layout'; S.sel = null; rerun(); });
       body.querySelector('[data-reset]').addEventListener('click', () => { nextId = 1; S.layouts = { A: layoutObvious(), B: layoutLinked() }; S.names = { A: 'A — the obvious places', B: 'B — linked, plus a mast' }; S.rules = DEFAULT_RULES(); S.sel = null; rerun(); });
     } else if (tab === 'rules') {
