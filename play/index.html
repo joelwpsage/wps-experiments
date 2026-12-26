@@ -23652,7 +23652,8 @@ void main(){
    single place the game asks how much of a species a reserve holds. That was true of the AMBIENT
    world and false of the game, and the difference is the whole of the camera-trap feature.
 
-   The four trap-only species -- porcupine, aardvark, brown hyena, civet -- carry `eco.ab: 0` and an
+   The trap-only species -- porcupine, aardvark, brown hyena, civet, and the pangolin added
+   2026-12-26 -- carry `eco.ab: 0` and an
    `eco.trap` figure instead. 50-wild.js never spawns them; `93-camtrap.js` simulates a night and
    decides what walked past, reading LD.SPECIES directly and never calling WL.expected at all. So
    two things were wrong at once and neither threw. The Mongena entries for brown hyena and aardvark
