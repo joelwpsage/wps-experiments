@@ -400,6 +400,19 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 #tour .t-btns .t-go:hover { filter: brightness(1.12); background: var(--accent); color: #fff; }
 @media (max-width: 760px) { #tour { width: min(15rem, calc(100vw - 32px)); font-size: .84rem; padding: .55rem .65rem .65rem; } #tour h2 { font-size: 1.12rem; } }
 @media (max-height: 520px) { #tour { top: calc(max(12px, env(safe-area-inset-top, 0px)) + 5rem); max-height: calc(100% - 9rem); } }
+
+/* ---- 24. the record card (src/99-card.js) ---------------------------------------------------
+   The card is drawn at a fixed 1200x675 and shown as an image, so the only job here is to let it
+   be as wide as the sheet allows and never taller than the sheet -- a 16:9 picture in a tall
+   panel on a phone will otherwise push every button below the fold, which is where the Save and
+   Copy buttons live and the whole point of the panel. */
+.cardwrap { margin: 0 0 .9rem; }
+.cardwrap img { display: block; width: 100%; max-width: 46rem; height: auto; border-radius: 4px;
+  box-shadow: 0 2px 14px rgba(0,0,0,.35); background: #1e2619; }
+#card-name { font: inherit; padding: .45rem .55rem; min-height: 2.5rem; border-radius: 3px;
+  border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); }
+#card-name:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+@media (max-width: 560px) { .cardwrap img { max-width: 100%; } }
 </style>
 </head>
 <body>
@@ -10229,7 +10242,8 @@ void main(){
     return GM.cfg.mode === 'learning';
   };
   GM.openOverlay = function (name) {
-    if (GM.state === 'title' && name !== 'guide' && name !== 'settings' && name !== 'help' && name !== 'record') return;
+    // 'card' is here because a ?card= link lands on the title and the card IS the arrival.
+    if (GM.state === 'title' && name !== 'guide' && name !== 'settings' && name !== 'help' && name !== 'record' && name !== 'card') return;
     if (GM.overlay === 'identify' && name !== 'guide') return;                 // finish or cancel the identification first
     if (GM.overlay === 'feedback' && name !== 'guide') return;
     IN.capture = null;
@@ -13194,7 +13208,7 @@ void main(){
     }
     if (sheet.hidden) lastFocus = document.activeElement;
     sheet.hidden = false; app().dataset.sheet = '1';
-    sheet.className = 'sheet' + (name === 'guide' || name === 'map' || name === 'vet' || name === 'record' || name === 'briefing' ? ' wide' : '') + (name === 'guide' || name === 'map' || name === 'log' || name === 'settings' || name === 'record' || name === 'briefing' || GM.state !== 'drive' ? ' tall' : '');
+    sheet.className = 'sheet' + (name === 'guide' || name === 'map' || name === 'vet' || name === 'record' || name === 'briefing' || name === 'card' ? ' wide' : '') + (name === 'guide' || name === 'map' || name === 'log' || name === 'settings' || name === 'record' || name === 'briefing' || name === 'card' || GM.state !== 'drive' ? ' tall' : '');
     $('sheet-timer').hidden = !(GM.idOpen() && GM.cfg.mode === 'challenge');
     $('sheet-close').textContent = name === 'identify' ? 'Keep looking' : name === 'feedback' || name === 'photo' ? 'Continue' : 'Close';
     const body = $('sheet-body');
@@ -13216,6 +13230,7 @@ void main(){
     else if (name === 'gallery') LD.gallery.render(body);
     else if (name === 'record') LD.record.render(body);
     else if (name === 'briefing') LD.briefing.render(body);
+    else if (name === 'card') LD.card.render(body);
     else if (name === 'settings' || name === 'help') renderSettings(body);
     UI.fillPlates(body);
     const f = focusables(body);
@@ -24370,7 +24385,8 @@ void main(){
     /* --- species --- */
     html += '<section><h3 class="lab">Species identified</h3>'
       + '<p class="recbig">' + L.seen + ' <span>of ' + L.total + '</span></p>' + RC.bar(L.seen, L.total)
-      + '<div class="stat">' + L.groups.map((g) => '<div><b>' + g.seen + ' / ' + g.total + '</b><span>' + GNAME[g.g].toLowerCase() + '</span></div>').join('') + '</div></section>';
+      + '<div class="stat">' + L.groups.map((g) => '<div><b>' + g.seen + ' / ' + g.total + '</b><span>' + GNAME[g.g].toLowerCase() + '</span></div>').join('') + '</div>'
+      + (LD.card ? '<div class="row"><button type="button" class="btn small" id="rec-card">Make a card to send</button></div>' : '') + '</section>';
 
     /* --- what is still out there --- */
     if (L.unseen.length) {
@@ -24435,6 +24451,7 @@ void main(){
     body.addEventListener('click', (e) => {
       const sp = e.target.closest('.linkbtn[data-sp]');
       if (sp) { LD.ui.guide.sel = sp.dataset.sp; LD.ui.guide.fromId = false; GM.openOverlay('guide'); return; }
+      if (e.target.id === 'rec-card') { GM.openOverlay('card'); return; }
       if (e.target.id === 'rec-clear') {
         document.getElementById('rec-confirm').innerHTML = '<div class="confirm"><p>Clear everything? Your species list, your encounters and your totals all go back to zero. This cannot be undone.</p><div class="row"><button type="button" class="btn danger" id="rc-yes">Clear it</button><button type="button" class="btn" id="rc-no">Keep my record</button></div></div>';
         document.getElementById('rc-yes').focus();
@@ -25961,6 +25978,403 @@ void main(){
 
   /* ---------------- test hooks ---------------- */
   BR.debug = { model, better, spot, NIGHTS };
+})();
+/* ==== src/99-card.js — the record card: the one thing in this game that can leave the browser ====
+
+   `96-record.js` built the ledger and put it on screen. It is a good panel and nobody will ever
+   see it but the person who earned it, because the whole game is one HTML file on a static host
+   and there is no account, no server and nothing to post to.
+
+   The ask behind this was a trophy and a leaderboard. A leaderboard needs a server and there
+   isn't one, and inventing one would mean collecting people's names and scores on somebody's
+   infrastructure for a toy. So this is the honest version of the same idea: a card you can SEE,
+   SAVE and SEND. A picture goes in a message; a link opens in a browser. Between them they do
+   what a leaderboard does socially -- you show someone what you did and they try to beat it --
+   without anything being stored anywhere but the two devices involved.
+
+   WHAT THE LINK CARRIES. The whole record, compressed into the URL itself: the totals, which of
+   the eleven deeds are done, and a bitfield of which species have been identified. Nothing is
+   uploaded. The recipient's game decodes the link and draws the same card locally. That also
+   means the head-to-head line is real rather than decorative -- when you open someone's card and
+   you have a record of your own, the game can say exactly which species each of you has that the
+   other has not, because both lists are present on the one device.
+
+   IT IS NOT VERIFIED AND MUST NEVER LOOK VERIFIED. The payload is base64 in a URL. Anyone who
+   wants to type a 74 into it can. That is fine for a game, and it is the reason there is no
+   "verified", no signature theatre and no ranking language anywhere on the card: a thing that
+   looks authenticated and isn't is worse than a thing that is plainly just a card. The received
+   panel says where the numbers came from, in plain words.
+
+   WHY A BITFIELD AGAINST A SORTED LIST, NOT INDEXES INTO LD.SPECIES. Species get added -- the
+   pangolin went in on 2026-12-26 -- and `LD.SPECIES` is in file order, so an index means a
+   different animal in the next build and a card made today would quietly decode as the wrong
+   list tomorrow. The bits are against the ids sorted alphabetically, and the payload carries a
+   checksum of that sorted list. If the checksum does not match, the reader has a different set
+   of species from the writer: the totals still draw, and the species-by-species comparison is
+   dropped rather than guessed at. Verified by `tests/play/card.js`, which decodes a card written
+   against a deliberately altered list and checks the comparison disappears while the card
+   survives.
+
+   THE CARD IS DRAWN, NOT SCREENSHOTTED. A DOM screenshot would need html2canvas or similar;
+   this draws straight onto a 1200x675 canvas in the game's own type and colours. 16:9 because
+   that is what messaging apps and mail clients preview without cropping the numbers off. */
+'use strict';
+(function () {
+  const LD = window.LD, GM = LD.game;
+  const CD = LD.card = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = (id) => document.getElementById(id);
+
+  CD.W = 1200; CD.H = 675;
+  const FONT = '"Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+  const INK = '#f1edda', DIM = '#b9bfa5', GOLD = '#e0a100', CYAN = '#4cc5d8';
+  const NAME_MAX = 28;
+
+  /* ---------------- the stable species list ---------------- */
+  /** ids sorted, so a bit position means the same animal in every build that has that animal */
+  const sortedIds = () => LD.SPECIES.map((s) => s.id).sort();
+  /** FNV-1a over the joined sorted ids: six hex characters is plenty to notice a different set */
+  CD.listHash = function (ids) {
+    let h = 0x811c9dc5;
+    const s = (ids || sortedIds()).join(',');
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0').slice(0, 6);
+  };
+
+  /* ---------------- base64url, both ways ---------------- */
+  // btoa only speaks latin-1, and a player can type an accented name, so the JSON goes through
+  // UTF-8 first. encodeURIComponent/unescape is the old trick and the only one that needs no
+  // TextEncoder, which some of the older phones this runs on do not have.
+  const b64 = (bin) => btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64 = (s) => atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+  const enc = (o) => b64(unescape(encodeURIComponent(JSON.stringify(o))));
+  const dec = (s) => JSON.parse(decodeURIComponent(escape(unb64(s))));
+
+  /** which species are identified, as bits against the sorted list, packed to bytes */
+  const packSeen = function (ids) {
+    const bytes = [];
+    for (let i = 0; i < ids.length; i += 8) {
+      let b = 0;
+      for (let j = 0; j < 8 && i + j < ids.length; j++) if (GM.life[ids[i + j]]) b |= 1 << j;
+      bytes.push(b);
+    }
+    return b64(String.fromCharCode.apply(null, bytes));
+  };
+  const unpackSeen = function (s, ids) {
+    const bin = unb64(s), out = {};
+    for (let i = 0; i < ids.length; i++) if (bin.charCodeAt(i >> 3) & (1 << (i % 8))) out[ids[i]] = 1;
+    return out;
+  };
+
+  /* ---------------- the payload ---------------- */
+  /** this device's record, small enough to live in a URL. Short keys: every character is URL. */
+  CD.payload = function () {
+    const L = LD.record.stats(), r = LD.record.data, ids = sortedIds();
+    let dd = 0;
+    LD.record.DEEDS.forEach((d, i) => { if (r.deeds[d.id]) dd |= 1 << i; });
+    return {
+      v: 1,
+      n: (r.name || '').slice(0, NAME_MAX),
+      s: L.seen, t: L.total,
+      g: L.groups.map((g) => [g.seen, g.total]),
+      d: L.drives, k: Math.round(L.km * 10), m: Math.round(L.minutes),
+      p: L.points, b: L.best, si: L.sightings, c: L.correct,
+      dd, dn: LD.record.DEEDS.length,
+      st: L.started || '',
+      h: CD.listHash(ids), sp: packSeen(ids),
+    };
+  };
+
+  CD.encode = enc;
+  /** returns null rather than throwing: a mangled link is a thing that happens to links */
+  CD.decode = function (s) { try { const p = dec(s); return p && p.v === 1 && typeof p.s === 'number' ? p : null; } catch (e) { return null; } };
+
+  /** the link to send. Strips any existing query so a card link never carries ?tour or ?warden. */
+  CD.link = function (p) {
+    const base = location.origin + location.pathname;
+    return base + '?card=' + enc(p || CD.payload());
+  };
+
+  /* ---------------- head to head ---------------- */
+  /* The only genuinely social thing here, and it only works because both records are on the one
+     device at the moment of reading. Returns null when the species lists do not match (see the
+     header) or when the reader has no record of their own to compare against. */
+  CD.compare = function (p) {
+    if (!p || !p.sp || p.h !== CD.listHash()) return null;
+    const ids = sortedIds(), theirs = unpackSeen(p.sp, ids);
+    const mine = GM.life || {};
+    let myN = 0; for (const id of ids) if (mine[id]) myN++;
+    if (!myN) return null;
+    const onlyThem = ids.filter((id) => theirs[id] && !mine[id]);
+    const onlyMe = ids.filter((id) => mine[id] && !theirs[id]);
+    return { mine: myN, theirs: p.s, onlyThem, onlyMe, both: ids.filter((id) => theirs[id] && mine[id]).length };
+  };
+
+  /* ---------------- drawing ---------------- */
+  const txt = (x, s, px, weight, col, align) => {
+    x.font = (weight || 600) + ' ' + px + 'px ' + FONT;
+    x.fillStyle = col || INK; x.textAlign = align || 'left'; x.textBaseline = 'alphabetic';
+    return x;
+  };
+  /** letter-spaced small caps: canvas has no letter-spacing on older Safari, so step it by hand */
+  const spaced = (x, s, px, py, size, weight, col, sp) => {
+    txt(x, s, size, weight, col);
+    let cx = px;
+    for (const ch of String(s)) { x.fillText(ch, cx, py); cx += x.measureText(ch).width + (sp === undefined ? size * 0.14 : sp); }
+    return cx - px;
+  };
+  const roundRect = (x, px, py, w, h, r) => {
+    x.beginPath();
+    x.moveTo(px + r, py); x.lineTo(px + w - r, py); x.quadraticCurveTo(px + w, py, px + w, py + r);
+    x.lineTo(px + w, py + h - r); x.quadraticCurveTo(px + w, py + h, px + w - r, py + h);
+    x.lineTo(px + r, py + h); x.quadraticCurveTo(px, py + h, px, py + h - r);
+    x.lineTo(px, py + r); x.quadraticCurveTo(px, py, px + r, py);
+    x.closePath();
+  };
+  const hrs = (min) => (min < 60 ? Math.round(min) + ' min' : (min / 60).toFixed(1) + ' hours');
+  const kms = (km) => (km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString());
+  const GN = ['mammals', 'birds', 'reptiles'];
+
+  /** draw the card for a payload onto a canvas (made if not given) and return it */
+  CD.draw = function (p, canvas) {
+    const c = canvas || document.createElement('canvas');
+    c.width = CD.W; c.height = CD.H;
+    const x = c.getContext('2d'), W = CD.W, H = CD.H, M = 56;
+    const km = (p.k || 0) / 10;
+
+    /* ground: the dark of the sign boards, with the dawn the game opens on sitting low */
+    const sky = x.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#121810'); sky.addColorStop(0.62, '#1e2619'); sky.addColorStop(1, '#2a331f');
+    x.fillStyle = sky; x.fillRect(0, 0, W, H);
+    const glow = x.createRadialGradient(W * 0.78, H * 0.98, 10, W * 0.78, H * 0.98, W * 0.52);
+    glow.addColorStop(0, 'rgba(224,161,0,.30)'); glow.addColorStop(0.55, 'rgba(176,90,30,.10)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = glow; x.fillRect(0, 0, W, H);
+    // The dawn is the warmest exactly where the footer sits, and the footer is the line that
+    // tells a stranger this is not an official release -- so a scrim goes back over the bottom
+    // before any text is drawn. Warmth above, contrast below.
+    const scrim = x.createLinearGradient(0, H - 170, 0, H);
+    scrim.addColorStop(0, 'rgba(10,14,9,0)'); scrim.addColorStop(1, 'rgba(10,14,9,.55)');
+    x.fillStyle = scrim; x.fillRect(0, H - 170, W, 170);
+    x.strokeStyle = 'rgba(241,237,218,.20)'; x.lineWidth = 2; x.strokeRect(14.5, 14.5, W - 29, H - 29);
+
+    /* header */
+    spaced(x, 'LOWVELD DRIVE', M, 76, 34, 700, INK, 3.4);
+    txt(x, '', 21, 600, DIM, 'right').fillText(p.st ? 'Keeping count since ' + p.st : 'A record in progress', W - M, 76);
+    x.strokeStyle = 'rgba(241,237,218,.26)'; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(M, 98.5); x.lineTo(W - M, 98.5); x.stroke();
+    spaced(x, (p.n ? p.n.toUpperCase() + '\u2019S RECORD' : 'A DRIVER\u2019S RECORD'), M, 142, 25, 700, GOLD, 2.6);
+
+    /* the headline: species */
+    txt(x, '', 136, 700, INK).fillText(String(p.s), M, 262);
+    const numW = x.measureText(String(p.s)).width;
+    txt(x, '', 44, 700, INK).fillText('of ' + p.t, M + numW + 24, 228);
+    txt(x, '', 29, 600, DIM).fillText('species identified', M + numW + 24, 262);
+
+    /* the bar */
+    const bw = W - M * 2, pc = p.t ? p.s / p.t : 0;
+    x.fillStyle = 'rgba(241,237,218,.14)'; roundRect(x, M, 288, bw, 15, 7.5); x.fill();
+    if (pc > 0) { x.fillStyle = CYAN; roundRect(x, M, 288, Math.max(15, bw * pc), 15, 7.5); x.fill(); }
+
+    /* the three groups */
+    (p.g || []).forEach((g, i) => {
+      const cx = M + i * (bw / 3);
+      txt(x, '', 34, 700, INK).fillText(g[0] + ' / ' + g[1], cx, 364);
+      txt(x, '', 20, 600, DIM).fillText(GN[i] || '', cx, 390);
+    });
+
+    x.strokeStyle = 'rgba(241,237,218,.16)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(M, 420.5); x.lineTo(W - M, 420.5); x.stroke();
+
+    /* at the wheel */
+    const cells = [
+      [String(p.d), 'drive' + (p.d === 1 ? '' : 's')],
+      [kms(km), 'km driven'],
+      [hrs(p.m || 0), 'at the wheel'],
+      [(p.p || 0).toLocaleString(), 'points'],
+      [(p.b || 0).toLocaleString(), 'best drive'],
+    ];
+    cells.forEach((cell, i) => {
+      const cx = M + i * (bw / 5);
+      txt(x, '', 36, 700, INK).fillText(cell[0], cx, 470);
+      txt(x, '', 19, 600, DIM).fillText(cell[1], cx, 494);
+    });
+
+    /* the deeds, as a row of marks: the shape of the row says as much as the count */
+    const dn = p.dn || 11;
+    let done = 0; for (let i = 0; i < dn; i++) if (p.dd & (1 << i)) done++;
+    txt(x, '', 23, 700, INK).fillText(done + ' of ' + dn + ' things done', M, 566);
+    const sq = 25, gap = 9, x0 = M;
+    for (let i = 0; i < dn; i++) {
+      const bx = x0 + i * (sq + gap), by = 582;
+      if (p.dd & (1 << i)) {
+        x.fillStyle = CYAN; roundRect(x, bx, by, sq, sq, 5); x.fill();
+        x.strokeStyle = '#0d1a1d'; x.lineWidth = 3; x.lineCap = 'round'; x.lineJoin = 'round';
+        x.beginPath(); x.moveTo(bx + 6, by + 13); x.lineTo(bx + 10.5, by + 18); x.lineTo(bx + 19, by + 7.5); x.stroke();
+      } else {
+        x.strokeStyle = 'rgba(241,237,218,.26)'; x.lineWidth = 1.5;
+        roundRect(x, bx + 0.75, by + 0.75, sq - 1.5, sq - 1.5, 5); x.stroke();
+      }
+    }
+    txt(x, '', 19, 600, DIM, 'right').fillText((p.si || 0) + ' sightings logged \u00b7 ' + (p.c || 0) + ' named correctly', W - M, 600);
+
+    /* footer: where to go, and what this is not */
+    txt(x, '', 20, 600, DIM).fillText('Experimental \u00b7 not an official Wildlife Protection Solutions release', M, 642);
+    txt(x, '', 20, 700, GOLD, 'right').fillText('joelwpsage.github.io/wps-experiments', W - M, 642);
+    return c;
+  };
+
+  /* ---------------- saving and sending ---------------- */
+  CD.filename = function (p) {
+    const slug = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const t = new Date(), z = (n) => (n < 10 ? '0' : '') + n;
+    return ['lowveld-record', slug(p && p.n), t.getFullYear() + '-' + z(t.getMonth() + 1) + '-' + z(t.getDate())].filter(Boolean).join('-') + '.png';
+  };
+  CD.save = function (p) {
+    const c = CD.draw(p || CD.payload());
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png'); a.download = CD.filename(p);
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  /* The native share sheet is the only route that puts a PICTURE into a message on a phone
+     without a round trip through the camera roll, so prefer it where it exists AND says it can
+     take this file -- canShare is the part people leave out, and without it Android throws. */
+  CD.canShareFile = function () {
+    try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Blob()], 'a.png', { type: 'image/png' })] })); } catch (e) { return false; }
+  };
+  CD.share = function (p) {
+    const pay = p || CD.payload();
+    return new Promise((resolve) => {
+      CD.draw(pay).toBlob((blob) => {
+        const file = new File([blob], CD.filename(pay), { type: 'image/png' });
+        navigator.share({ files: [file], text: 'My Lowveld Drive record. ' + CD.link(pay) })
+          .then(() => resolve(true)).catch(() => resolve(false));
+      }, 'image/png');
+    });
+  };
+  CD.copyLink = function (p) {
+    const url = CD.link(p);
+    return new Promise((resolve) => {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => resolve(true), () => resolve(false));
+      else resolve(false);
+    });
+  };
+
+  /* ---------------- the panel ---------------- */
+  CD.received = null;        // a card decoded from a link, if we arrived by one
+
+  const listNames = (ids, n) => {
+    const names = ids.map((id) => (LD.speciesById[id] || {}).name).filter(Boolean);
+    if (!names.length) return '';
+    if (names.length <= n) return names.join(', ');
+    return names.slice(0, n).join(', ') + ' and ' + (names.length - n) + ' more';
+  };
+
+  CD.render = function (body) {
+    /* A damaged link is a DEAD END FOR A STRANGER, so it gets a panel rather than a toast.
+       The first version toasted it. The toast was real and visible -- but it is raised the
+       moment the title paints, roughly half a second in, and it expires on a timer. Somebody who
+       opens a broken link, waits for a game to load and then looks up has every chance of
+       arriving after it has gone, and sees a link that did nothing at all. A panel waits. */
+    if (CD.received && CD.received.damaged) {
+      $('sheet-title').textContent = 'That link is damaged';
+      body.innerHTML = '<p>Somebody sent you a Lowveld Drive record card, but the link arrived broken &mdash; the part that carries the numbers has been cut short or altered on the way. That happens when a link wraps onto two lines in a message, or gets shortened by something in between.</p>'
+        + '<p>Ask them to send it again, and to paste it whole.</p>'
+        + '<div class="row"><button type="button" class="btn" id="card-drive" data-autofocus>Take a drive anyway</button></div>';
+      body.addEventListener('click', (e) => { if (e.target.id === 'card-drive') { CD.received = null; GM.closeOverlay(); } });
+      return;
+    }
+    const theirs = CD.received;
+    const p = theirs || CD.payload();
+    $('sheet-title').textContent = theirs ? (p.n ? p.n + '\u2019s record' : 'Somebody\u2019s record') : 'Your record card';
+
+    let html = '<div class="cardwrap"><img id="card-img" alt="' + esc(p.s + ' of ' + p.t + ' species identified, ' + p.d + ' drives, ' + (p.k / 10).toFixed(1) + ' km driven') + '"></div>';
+
+    if (theirs) {
+      const cmp = CD.compare(p);
+      html += '<p>Somebody sent you this. It was drawn from the link you opened &mdash; nothing was looked up, and nothing about you went anywhere.</p>';
+      if (cmp) {
+        html += '<section><h3 class="lab">You and them</h3><p><strong>' + cmp.theirs + ' to your ' + cmp.mine + '.</strong> '
+          + (cmp.onlyThem.length
+            ? 'They have named ' + cmp.onlyThem.length + ' you never have: ' + esc(listNames(cmp.onlyThem, 6)) + '.'
+            : 'There is nothing on their list that is not on yours.')
+          + '</p>'
+          + (cmp.onlyMe.length ? '<p>You have named ' + cmp.onlyMe.length + ' they have not: ' + esc(listNames(cmp.onlyMe, 6)) + '.</p>' : '')
+          + '</section>';
+      } else if (p.sp && p.h !== CD.listHash()) {
+        html += '<p class="fine">Their game has a different list of species from yours &mdash; one of you is on an older build &mdash; so the totals are shown as they sent them and the species-by-species comparison is left out rather than guessed at.</p>';
+      }
+      html += '<div class="row"><button type="button" class="btn" id="card-drive" data-autofocus>Take your own drive</button>'
+        + '<button type="button" class="btn" id="card-mine">See my record</button></div>'
+        + '<p class="fine">A card is just a picture and a link. Nobody can check it, and the game does not try to.</p>';
+    } else {
+      html += '<p>This is your record as a picture. Save it and send it to somebody, or copy the link &mdash; whoever opens the link sees this card, and if they have a record of their own the game will tell them how the two compare.</p>'
+        + '<section><h3 class="lab">Put your name on it</h3>'
+        + '<div class="row"><input type="text" id="card-name" maxlength="' + NAME_MAX + '" value="' + esc(LD.record.data.name || '') + '" placeholder="Leave it blank if you would rather not" aria-label="The name on your card" style="flex:1 1 14rem">'
+        + '</div><p class="fine">Whatever you type here is drawn on the card and carried in the link. Nothing else about you is.</p></section>'
+        + '<div class="row"><button type="button" class="btn" id="card-save" data-autofocus>Save the picture</button>'
+        + (CD.canShareFile() ? '<button type="button" class="btn" id="card-share">Send it</button>' : '')
+        + '<button type="button" class="btn" id="card-copy">Copy the link</button></div>'
+        + '<p class="fine">The whole record travels inside the link itself &mdash; your totals, which of the eleven things you have done, and which species you have named. Nothing is uploaded and there is no account anywhere.</p>';
+    }
+    body.innerHTML = html;
+
+    const paint = () => { try { $('card-img').src = CD.draw(theirs || CD.payload()).toDataURL('image/png'); } catch (e) { /* no canvas: the numbers are in the panel above */ } };
+    paint();
+
+    const nameBox = $('card-name');
+    if (nameBox) {
+      // redraw as they type, but write to the record only on change: a keystroke is not a decision
+      nameBox.addEventListener('input', () => { LD.record.data.name = nameBox.value.slice(0, NAME_MAX); paint(); });
+      nameBox.addEventListener('change', () => { LD.record.data.name = nameBox.value.slice(0, NAME_MAX); LD.store.set('record', LD.record.data); });
+    }
+    body.addEventListener('click', (e) => {
+      const id = e.target.id;
+      if (id === 'card-save') { CD.save(theirs || CD.payload()); LD.ui.toast('Card saved to your downloads.', 'info', 4); }
+      else if (id === 'card-share') CD.share(theirs || CD.payload());
+      else if (id === 'card-copy') CD.copyLink(theirs || CD.payload()).then((ok) => LD.ui.toast(ok ? 'Link copied. Paste it to anyone.' : 'Could not reach the clipboard \u2014 save the picture instead.', ok ? 'info' : 'warn', 5));
+      else if (id === 'card-drive') { CD.received = null; GM.closeOverlay(); }
+      else if (id === 'card-mine') { CD.received = null; GM.openOverlay('record'); }
+    });
+  };
+
+  /* ---------------- arriving by a link ----------------
+     Same contract as ?warden and ?tour: the title state is the only place an overlay may open,
+     so poll for it rather than guessing when the game is ready, and give up quietly.
+
+     WAITING FOR `GM.state === 'title'` IS NOT ENOUGH, and this cost an hour. The state flips
+     before `UI.showTitle()` paints, and showTitle does `$('toasts').innerHTML = ''` and
+     `$('sheet').hidden = true`. Firing on the first tick that sees the state therefore put the
+     card up and had the title screen hide it a frame later -- and wiped the damaged-link toast
+     before anybody could read it. The visible symptom was "the link does nothing", which is the
+     worst possible failure for the one feature whose entire job is to be opened by a stranger.
+     My own first test passed it, because it asserted on `GM.overlay` -- a variable the title
+     screen does not touch -- rather than on whether the sheet was on screen. So: wait for the
+     title to actually BE there, and the test asserts visibility, not bookkeeping. */
+  (function fromUrl() {
+    const m = /[?&#]card=([A-Za-z0-9\-_]+)/.exec(location.search + location.hash);
+    if (!m) return;
+    const p = CD.decode(m[1]);
+    const H = CD.hook = { tag: m[1].slice(0, 12), ok: !!p, fired: null };
+    let tries = 0;
+    const painted = () => { const t = document.getElementById('title'); return t && !t.hidden; };
+    const t = setInterval(() => {
+      if (++tries > 150) { clearInterval(t); H.fired = 'gave up'; return; }
+      if (GM.state !== 'title' || !painted()) return;
+      clearInterval(t);
+      H.fired = p ? 'card' : 'damaged';
+      CD.received = p || { damaged: true };
+      GM.openOverlay('card');
+    }, 100);
+  })();
+
+  /* ---------------- test hooks ---------------- */
+  CD.debug = {
+    payload: () => CD.payload(), encode: enc, decode: CD.decode, link: () => CD.link(),
+    hash: CD.listHash, ids: sortedIds, pack: packSeen, unpack: unpackSeen,
+    compare: (p) => CD.compare(p), received: () => CD.received,
+    drawTo: (p) => CD.draw(p || CD.payload()),
+    hook: () => CD.hook || null,
+  };
 })();
 </script>
 </body>
