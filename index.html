@@ -12,7 +12,12 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Experiments — Lowveld Drive">
 <meta property="og:description" content="Drive a game viewer through a South African reserve, in your browser.">
-<meta property="og:image" content="assets/img/hero-river.jpg">
+<!-- Open Graph needs ABSOLUTE urls. A relative og:image is simply ignored, so
+     pasting the link into Slack, WhatsApp or an email client showed no preview
+     picture at all. If the site ever moves, these three change with it. -->
+<meta property="og:image" content="https://joelwpsage.github.io/wps-experiments/assets/img/hero-river.jpg">
+<meta property="og:url" content="https://joelwpsage.github.io/wps-experiments/">
+<meta name="twitter:card" content="summary_large_image">
 
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230c0d1b'/><path d='M14 66h72' stroke='%23ffad36' stroke-width='9' stroke-linecap='round'/><circle cx='50' cy='38' r='13' fill='%23ffb2c6'/></svg>">
 
