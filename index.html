@@ -26,7 +26,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Newsreader:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
 <!-- Bump ?v= whenever you edit the CSS or the JS, so a browser that has
      already been here picks the change up instead of serving its cached copy. -->
-<link rel="stylesheet" href="assets/styles.css?v=7">
+<link rel="stylesheet" href="assets/styles.css?v=8">
 </head>
 <body>
 
@@ -123,12 +123,21 @@
           count, and conservation moments that unlock genuine WPS footage. It runs from a single
           HTML file and keeps working with the internet switched off.
         </p>
+        <p>
+          If you have five minutes rather than an hour, take the guided round: photograph an
+          animal, say what it was, set a camera trap, and then see what Warden does with it.
+        </p>
         <div class="card__tags">
           <span class="tag tag--live">Playable</span>
           <span class="tag">WebGL2</span>
           <span class="tag">Single file</span>
         </div>
-        <a class="pill" href="play/index.html">Play it</a>
+        <!-- Two ways in. The guided one is FIRST for a reason: whoever Dave forwards this to
+             has about forty seconds of patience, and the setup form plus an open-world drive
+             spends all of it before they reach the part that explains what any of it is for.
+             `?tour` is handled by the fromUrl() hook in src/98-tour.js. -->
+        <a class="pill" href="play/index.html?tour">Show me round &middot; 5 min</a>
+        <a class="pill pill--ghost" href="play/index.html">Or just drive</a>
       </div>
     </article>
 
@@ -572,6 +581,6 @@
   </div>
 </div>
 
-<script src="assets/app.js?v=7"></script>
+<script src="assets/app.js?v=8"></script>
 </body>
 </html>

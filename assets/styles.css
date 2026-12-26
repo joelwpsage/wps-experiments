@@ -654,3 +654,10 @@ button { font: inherit; color: inherit; }
   opacity: .9; margin: .9rem 0 0;
   padding-left: .85rem; border-left: 2px solid rgba(255,255,255,.22);
 }
+
+/* ---- 23. two pills in a row (the game card's guided / unguided ways in) ----
+   .pill is inline-flex with no margin of its own -- deliberately, so a single
+   pill sits flush. A second one next to it needs the gap put back, and needs to
+   wrap rather than overflow the card on a narrow screen. */
+.card__body .pill + .pill { margin-left: .5rem; }
+.card__body .pill { margin-top: .4rem; }
