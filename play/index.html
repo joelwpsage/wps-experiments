@@ -24849,7 +24849,7 @@ void main(){
 #warden .log li:hover{background:var(--paper-2)}
 #warden .log li.past{opacity:1}#warden .log li.future{opacity:.45}
 #warden .pill{display:inline-block;font:700 .72rem var(--display);letter-spacing:.05em;text-transform:uppercase;padding:.05rem .4rem;border-radius:2px;color:#fff}
-#warden .p-caught{background:#2b7438}#warden .p-alerted{background:#0b7c8f}#warden .p-seen{background:#8a5800}#warden .p-late{background:#7648b3}#warden .p-unseen{background:#b0271f}
+#warden .p-wasted{background:#7a5c12}#warden .p-caught{background:#2b7438}#warden .p-alerted{background:#0b7c8f}#warden .p-seen{background:#8a5800}#warden .p-late{background:#7648b3}#warden .p-unseen{background:#b0271f}
 #warden table{width:100%;border-collapse:collapse;font-size:.9rem}
 #warden th,#warden td{text-align:right;padding:.3rem .35rem;border-bottom:1px solid var(--line)}
 #warden th:first-child,#warden td:first-child{text-align:left}
@@ -25138,9 +25138,13 @@ void main(){
     } else if (tab === 'rules') {
       // a piece used by more than one live rule is shown as shared -- the point of atomising
       const use = {}; for (const r of S.rules) if (r.on) for (const k of ['what', 'where', 'when', 'tell']) { const key = k + ':' + r[k]; use[key] = (use[key] || 0) + 1; }
-      const fireCount = {}; if (R) for (const a of R.alerts) fireCount[a.rule] = (fireCount[a.rule] || 0) + 1;
+      const fireCount = {}, fireFalse = {};
+      if (R) for (const a of R.alerts) {
+        fireCount[a.rule] = (fireCount[a.rule] || 0) + 1;
+        if (a.d.animal) fireFalse[a.rule] = (fireFalse[a.rule] || 0) + 1;
+      }
       body.innerHTML = '<h3>Warden rules</h3><p class="fine">Each rule is one sentence a person could say out loud. Warden breaks it into pieces — <em>what</em>, <em>where</em>, <em>when</em>, <em>who to tell</em> — and checks every report from every sensor against every piece. A piece that two rules both use is outlined in lilac: change the meaning of “near a gate” once and every rule that says it changes with it.</p>'
-        + S.rules.map((r, i) => '<div class="rule' + (r.on ? '' : ' off') + '"><div class="rh"><span>Rule ' + (i + 1) + ' · fired ' + (fireCount[r.id] || 0) + '× tonight</span><span><label><input type="checkbox" data-on="' + r.id + '"' + (r.on ? ' checked' : '') + '> on</label> <button class="btn small" type="button" data-rm="' + r.id + '" aria-label="Remove rule ' + (i + 1) + '">✕</button></span></div>' + sentence(r) + '</div>').join('')
+        + S.rules.map((r, i) => '<div class="rule' + (r.on ? '' : ' off') + '"><div class="rh"><span>Rule ' + (i + 1) + ' · fired ' + (fireCount[r.id] || 0) + '× tonight' + (fireFalse[r.id] ? ', <span style="color:var(--warn)">' + fireFalse[r.id] + ' of them an animal</span>' : '') + '</span><span><label><input type="checkbox" data-on="' + r.id + '"' + (r.on ? ' checked' : '') + '> on</label> <button class="btn small" type="button" data-rm="' + r.id + '" aria-label="Remove rule ' + (i + 1) + '">✕</button></span></div>' + sentence(r) + '</div>').join('')
         + '<button class="btn" type="button" data-add>Add a rule</button>'
         + '<h3>Who answers</h3><p class="fine"><strong>APU</strong>: leaves the lodge 3 min after the alert at 5 m/s. <strong>Gate team</strong>: leaves its gate after 1 min at 4 m/s, and only answers within 800 m of its gate. <strong>Control room</strong>: logs it, sends nobody. All three are sandbox assumptions.</p>';
       body.querySelectorAll('select[data-r]').forEach((s) => { const r = S.rules.find((x) => x.id === +s.dataset.r); if (r && r.on && use[s.dataset.k + ':' + r[s.dataset.k]] > 1) s.classList.add('shared'); s.addEventListener('change', () => { r[s.dataset.k] = s.value; rerun(); }); });
@@ -25157,7 +25161,34 @@ void main(){
           + (o.firstSeen !== null ? ' First seen ' + clock(o.firstSeen) + '.' : '') + (o.hit ? ' Stopped at ' + clock(o.hit.resp.hit.t) + ' by ' + RESP[o.hit.tell].long + '.' : '') + '</span>'
           + ' <button class="btn small" type="button" data-jump="' + (o.it.t0) + '">Watch</button></div>').join('')
         + (R.night.length ? '' : '<p>No one came in tonight. Try another night.</p>')
-        + '<h3>Warden’s log</h3><ul class="log" id="wd-log">' + R.alerts.map((a) => {
+        + (function () {
+          /* The cost side of the ledger. Everything above this counts what the layout CAUGHT;
+             a sensor network is also judged on what it costs when it is wrong, and that cost is
+             a crew in a vehicle at 2am. The data was already here -- resp.wasted is set for any
+             alert with no intruder behind it -- it had just never been said out loud. */
+          const outs = R.alerts.filter((a) => a.tell !== 'control' && a.t < MORNING && a.resp && !a.resp.out);
+          if (!outs.length) return '<h3>The team\u2019s night</h3><p class="fine">Nobody was sent out. Either nothing reached a rule that tells somebody, or everything that did was read off a card at dawn.</p>';
+          const bad = outs.filter((a) => a.resp.wasted).length, good = outs.length - bad;
+          return '<h3>The team\u2019s night</h3>'
+            + '<p><strong>' + outs.length + '</strong> call-out' + (outs.length > 1 ? 's' : '') + '. '
+            + good + ' for a person or a vehicle, '
+            + (bad ? '<span style="color:var(--warn)">' + bad + ' for an animal</span>' : '0 for an animal') + '.</p>'
+            + '<ul class="log">' + outs.map((a) => '<li data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + clock(a.t) + '</strong> '
+              + esc(RESP[a.tell].name) + ' out \u2014 '
+              + (a.resp.wasted ? '<span class="pill p-wasted">an animal</span>'
+                : a.resp.hit ? '<span class="pill p-caught">stopped them ' + clock(a.resp.hit.t) + '</span>'
+                : '<span class="pill p-alerted">did not reach them</span>') + '</li>').join('') + '</ul>'
+            + (bad
+              ? '<p class="fine">Each of those is a crew and a vehicle out in the dark for a kudu. A rule that never misses a person will also wake them for one \u2014 that trade is the <em>what</em> of each rule, in <strong>Rules</strong>. A camera tells people from animals on board; a rad box cannot, so everything it feels is \u201cmovement\u201d.</p>'
+              /* Zero is not one fact. No rad box at all is a different reason from a rule that
+                 asks for people, and Mongena's starting layout really does carry no rad box --
+                 so without this the player is told to go and change a rule that was never the
+                 cause. */
+              : L().some((q) => q.type === 'rad')
+                ? '<p class="fine">Nobody was woken for an animal. Rule 1 listens for <em>people</em>, and a rad box can only report <em>movement</em>, so its animal traffic never reaches the APU. Change a rule\u2019s <em>what</em> to any movement in <strong>Rules</strong> and the cost appears.</p>'
+                : '<p class="fine">Nothing here <em>can</em> raise a false alarm: a camera says person, vehicle or animal on board, so an animal never reaches a rule \u2014 and this layout has no rad box. Put one down in <strong>Build</strong> and the other side of the ledger appears.</p>');
+        })()
+        + '<h3>Warden\u2019s log</h3><ul class="log" id="wd-log">' + R.alerts.map((a) => {
           const r = S.rules.find((x) => x.id === a.rule), idx = S.rules.indexOf(r) + 1, it = a.d.intr && R.night.find((x) => x.id === a.d.intr);
           return '<li data-t="' + a.t + '" data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + (a.t >= MORNING ? '06:00*' : clock(a.t)) + '</strong> Rule ' + idx + ' → ' + esc(RESP[a.tell].name) + ': ' + esc(a.d.kind === 'motion' ? 'movement' : a.d.kind === 'people' ? 'people on foot' : 'a vehicle') + ' at ' + esc(SPEC[a.d.type].short.toLowerCase()) + ' #' + a.d.s
             + (a.d.animal ? ' <em>(it was an animal)</em>' : it ? '' : '')
