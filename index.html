@@ -21,7 +21,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Newsreader:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
 <!-- Bump ?v= whenever you edit the CSS or the JS, so a browser that has
      already been here picks the change up instead of serving its cached copy. -->
-<link rel="stylesheet" href="assets/styles.css?v=6">
+<link rel="stylesheet" href="assets/styles.css?v=7">
 </head>
 <body>
 
@@ -162,6 +162,40 @@
           <span class="tag">Cut 16</span>
         </div>
         <a class="pill pill--ghost" href="#watch">Where the films are</a>
+      </div>
+    </article>
+
+    <!-- The playable Warden explainer. `?warden` opens the sandbox straight from
+         the game's title screen - see the fromUrl() hook in src/97-warden.js. -->
+    <article class="card reveal" id="sandbox">
+      <div class="card__bg" style="background-image:url('assets/img/card-warden-sandbox.jpg')"></div>
+      <div class="card__scrim"></div>
+      <div class="card__body">
+        <p class="eyebrow">Playable explainer</p>
+        <h2 class="display">The Warden sandbox</h2>
+        <p>
+          A digital twin of the reserve on one screen. Put AI camera traps, radio-linked ground
+          sensors and a thermal mast wherever you think they belong, then run a night and watch
+          what your layout catches, what the rules do about it, and whether anyone gets there in
+          time. Scrub back through the night. Or run two layouts against the same thirty nights
+          and find out which one was actually better, rather than which one looked better.
+        </p>
+        <p>
+          It answers the question a film has to spend four minutes on: what is this for. Place a
+          camera deep in the bush with no radio path home and it tells you that what the camera
+          saw will sit on the SD card until morning &mdash; which is the whole argument, made by
+          letting you get it wrong.
+        </p>
+        <p class="fineprint">
+          Everything in it is simulated. The intruders are invented, every sensor figure is an
+          illustrative default, and no WPS data goes near it.
+        </p>
+        <div class="card__tags">
+          <span class="tag tag--live">Playable</span>
+          <span class="tag">Simulation</span>
+          <span class="tag">No WPS data</span>
+        </div>
+        <a class="pill" href="play/index.html?warden">Open the sandbox</a>
       </div>
     </article>
 
@@ -533,6 +567,6 @@
   </div>
 </div>
 
-<script src="assets/app.js?v=6"></script>
+<script src="assets/app.js?v=7"></script>
 </body>
 </html>

@@ -644,3 +644,13 @@ button { font: inherit; color: inherit; }
   color: var(--text-soft); opacity: .85;
   padding-top: .6rem; border-top: 1px solid rgba(255,255,255,.08);
 }
+
+/* ── 22. Fine print inside a card ──────────────────────────────────────────
+   The standing disclaimer on the Warden sandbox card. Smaller and quieter than
+   body copy, but deliberately NOT hidden: the claim that no WPS data is
+   involved has to be legible, because the sandbox looks like a real tool. ── */
+.card__body .fineprint {
+  font-size: .84rem; line-height: 1.5; color: var(--text-soft);
+  opacity: .9; margin: .9rem 0 0;
+  padding-left: .85rem; border-left: 2px solid rgba(255,255,255,.22);
+}

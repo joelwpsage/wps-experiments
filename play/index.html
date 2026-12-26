@@ -25209,6 +25209,22 @@ void main(){
     after.insertAdjacentElement('afterend', b);
   })();
 
+  /* ---------------- opening it straight from a URL ---------------- */
+  /* The experiments site gives the sandbox its own card, and a card that drops
+     you on the title screen to hunt for a button is a card that does not work.
+     `?warden` (or `#warden`) opens it as soon as the game reaches the title
+     state. openSandbox() refuses anywhere else and says so by returning false,
+     so poll for the title rather than guessing when the world is ready, and
+     give up quietly after ~10 s instead of spinning forever. */
+  (function fromUrl() {
+    if (!/(^|[?&#])warden\b/.test(location.search + location.hash)) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (WD.open || ++tries > 100) { clearInterval(t); return; }
+      if (GM.state === 'title' && WD.openSandbox()) clearInterval(t);
+    }, 100);
+  })();
+
   /* ---------------- test hooks ---------------- */
   WD.debug = {
     simulate: (layout, rules, seed) => simulate(layout || L(), rules || S.rules, seed || S.seed),
