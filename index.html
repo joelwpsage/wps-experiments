@@ -26,7 +26,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Newsreader:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
 <!-- Bump ?v= whenever you edit the CSS or the JS, so a browser that has
      already been here picks the change up instead of serving its cached copy. -->
-<link rel="stylesheet" href="assets/styles.css?v=8">
+<link rel="stylesheet" href="assets/styles.css?v=9">
 </head>
 <body>
 
@@ -75,8 +75,18 @@
         gives you. Spot an animal, raise your binoculars, record what it is. Patient driving finds
         more and scores more — chasing or crowding wildlife costs you.
       </p>
+      <p class="hero__blurb hero__blurb--small">
+        First time here? The drive opens with a guided round &mdash; four things, about five
+        minutes, ending at the thing this was all built to explain.
+      </p>
+      <!-- The primary button is the GUIDED drive. The front door is where the forty seconds
+           of a forwarded link get spent, and unguided it spends them on a setup form and an
+           open world before anyone reaches the Warden sandbox, which is the part that says
+           what this is for. "Start the drive" is still honest -- the tour IS a drive, with a
+           card telling you what to do next -- and the nav's "Play now" stays unguided, so
+           there is always a way straight in for somebody who has been here before. -->
       <div class="hero__actions">
-        <a class="pill" href="play/index.html">Start the drive</a>
+        <a class="pill" href="play/index.html?tour">Start the drive</a>
         <a class="pill pill--ghost" href="#game">What's in it</a>
       </div>
       <div class="hero__meta">
@@ -581,6 +591,6 @@
   </div>
 </div>
 
-<script src="assets/app.js?v=8"></script>
+<script src="assets/app.js?v=9"></script>
 </body>
 </html>

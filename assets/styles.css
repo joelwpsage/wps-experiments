@@ -661,3 +661,6 @@ button { font: inherit; color: inherit; }
    wrap rather than overflow the card on a narrow screen. */
 .card__body .pill + .pill { margin-left: .5rem; }
 .card__body .pill { margin-top: .4rem; }
+
+/* the hero's second line: the guided-round promise, quieter than the blurb above it */
+.hero__blurb--small { font-size: .95rem; opacity: .82; margin-top: .55rem; }
