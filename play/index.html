@@ -13099,7 +13099,7 @@ void main(){
     }
     if (sheet.hidden) lastFocus = document.activeElement;
     sheet.hidden = false; app().dataset.sheet = '1';
-    sheet.className = 'sheet' + (name === 'guide' || name === 'map' || name === 'vet' || name === 'record' ? ' wide' : '') + (name === 'guide' || name === 'map' || name === 'log' || name === 'settings' || name === 'record' || GM.state !== 'drive' ? ' tall' : '');
+    sheet.className = 'sheet' + (name === 'guide' || name === 'map' || name === 'vet' || name === 'record' || name === 'briefing' ? ' wide' : '') + (name === 'guide' || name === 'map' || name === 'log' || name === 'settings' || name === 'record' || name === 'briefing' || GM.state !== 'drive' ? ' tall' : '');
     $('sheet-timer').hidden = !(GM.idOpen() && GM.cfg.mode === 'challenge');
     $('sheet-close').textContent = name === 'identify' ? 'Keep looking' : name === 'feedback' || name === 'photo' ? 'Continue' : 'Close';
     const body = $('sheet-body');
@@ -13120,6 +13120,7 @@ void main(){
     else if (name === 'teleport') LD.teleport.render(body);
     else if (name === 'gallery') LD.gallery.render(body);
     else if (name === 'record') LD.record.render(body);
+    else if (name === 'briefing') LD.briefing.render(body);
     else if (name === 'settings' || name === 'help') renderSettings(body);
     UI.fillPlates(body);
     const f = focusables(body);
@@ -25606,6 +25607,264 @@ void main(){
     skip: next,
     render,                                     // re-read the key bindings into the card
   };
+})();
+/**
+ * src/99-briefing.js — the morning briefing: what your cameras did, and whether you chose well.
+ *
+ * WHY THIS EXISTS
+ * You set a camera trap, drive off, and come back the next morning. Until now the whole of the
+ * feedback was Sipho saying "Your cameras been out all night. Worth walking in to have a look."
+ * You could then walk to each one and read its frames -- so the game told you WHAT you got, and
+ * never once told you whether the place you chose was any good. That is the entire skill, and it
+ * is the skill Warden is about: a camera is cheap, and where you put it is everything.
+ *
+ * WHAT IT ADDS
+ * Per trap: the real night (nights out, triggers, animals, how many good enough to name), the
+ * weakest thing about the site in the game's own words, and a comparison against the best spot
+ * it can find within 250 m.
+ *
+ * THE TWO NUMBERS ARE NOT THE SAME KIND OF NUMBER, AND THE SCREEN SAYS SO.
+ * What you caught is ONE SAMPLE of one or two nights. "A better spot" cannot be compared against
+ * one sample without turning luck into a lesson -- a good spot has empty nights and a bad spot
+ * gets lucky. So the comparison is MODELLED: the same camera, at both places, over twelve nights
+ * on the same twelve seeds, reported as animals per night. The real catch is reported as what it
+ * is, separately, and the two are never put in the same sentence.
+ *
+ * AND IT HAS TO BE ABLE TO SAY "YOU CHOSE WELL".
+ * A briefing that can only ever nag is a briefing players learn to close. When nothing within
+ * reach reads better, it says so plainly, and that is a real finding about the place -- which is
+ * why the search runs even when it is going to come back empty-handed.
+ *
+ * WHAT IT DELIBERATELY DOES NOT DO
+ * It never mentions the Warden sandbox's intruders. That sandbox is labelled SIMULATION -
+ * INVENTED INTRUDERS, and the moment invented intruders appear in the drive's own morning report
+ * the player can no longer tell which parts of this game are claims about a real reserve. The
+ * briefing is about animals, which the trap engine models from the same `eco` data the live
+ * wildlife uses.
+ */
+'use strict';
+(function () {
+  const LD = window.LD, U = LD.U, W = LD.world, GM = LD.game, CT = LD.camtrap;
+  const $ = (id) => document.getElementById(id);
+  const BR = LD.briefing = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const NIGHTS = 12;          // modelled nights per spot. 12 x 2 spots x 3 traps measured at ~12 ms.
+  const H0 = 18, H1 = 30;     // 18:00 to 06:00, the window a trap is left over
+  const REACH = 250;          // how far a suggestion may be: a walk, not a drive
+  const BETTER = 1.35;        // how much more a spot must model before it is worth telling anyone
+
+  /* ---------------- modelling a spot ---------------- */
+  /* CT.simulate MUTATES the trap it is given (t.triggers), so a hypothetical always gets a
+     throwaway object. Handing it a real trap would inflate that trap's own trigger count by
+     twelve nights of imaginary animals every time the briefing was opened. */
+  function spot(x, z, heading, heightKey, season) {
+    return { id: -1, x, z, heading, height: heightKey, season, setDay: 1, setHour: 6, frames: [], nights: 0, triggers: 0,
+      site: CT.survey(x, z, heading, heightKey) };
+  }
+
+  /** animals per night at a spot, over the same NIGHTS seeds for everybody */
+  function model(s) {
+    let n = 0;
+    for (let k = 1; k <= NIGHTS; k++) {
+      s.triggers = 0;
+      for (const f of CT.simulate(s, H0, H1, k, k * 7717 + 13)) if (f.spId) n++;
+    }
+    return n / NIGHTS;
+  }
+
+  /* HOW MANY WALK PAST, BEFORE THE CAMERA IS CONSIDERED AT ALL. These are the two terms, and the
+     only two terms, that CT.simulate multiplies its per-half-hour chance by. Everything else the
+     site score weighs -- sun, height, clutter, angle to the path -- changes how good the FRAMES
+     are, not how much comes past, so ranking candidates by the site score picks spots that
+     photograph an empty clearing beautifully. Measured over 90 spots: the correlation between
+     the site score and the modelled catch is 0.002. Rank by this instead. */
+  const draw = (site) => (0.25 + 0.95 * pathV(site)) * (0.6 + 0.6 * waterV(site));
+  const pathV = (site) => (site.path ? U.clamp(1 - U.smooth(1.5, CT.ON_PATH, site.path.dist), 0, 1) : 0);
+  const waterV = (site) => U.clamp(1 - U.smooth(12, 85, site.water), 0, 1);
+
+  /* WHERE TO EVEN LOOK. A blind ring around the trap cannot find the answer: a path only counts
+     within 14 m and water within 85 m, so 48 points scattered over a 250 m circle land on open
+     bush essentially every time. Measured on Knobthorn: a blind grid models 2.1 animals a night
+     at every point it tries, road-side models 9.3-10.1, and the shore of the dam models 15.8.
+     A search that cannot reach those would have told every player "nothing within 250 m is
+     better" forever, which is not a weak feature but a false one. So walk the FEATURES -- the
+     roads and the drinking lines the game already teaches you to read -- and keep a coarse ring
+     only as a floor so there is always an answer. */
+  function candidates(t) {
+    const season = t.season || GM.cfg.season, out = [];
+    const near = (x, z) => Math.hypot(x - t.x, z - t.z) <= REACH;
+    const add = (x, z, heading, kind) => {
+      if (!near(x, z)) return;
+      const site = CT.survey(x, z, heading, t.height);
+      if (!site.traffic || !site.traffic.length) return;        // nothing uses this ground at all
+      out.push({ x, z, heading, kind, site, pull: draw(site) });
+    };
+    // beside a road, looking across it: game walks the roads at night, it always has
+    for (const rd of (W.roads || [])) {
+      for (let i = 1; i < rd.pts.length - 1; i += 3) {
+        const q = rd.pts[i];
+        if (!near(q.x, q.z)) continue;
+        const dir = U.headingTo(q.tx, q.tz), off = dir + Math.PI / 2;
+        add(q.x + Math.cos(off) * 8, q.z + Math.sin(off) * 8, off + Math.PI, 'beside the ' + (rd.name || 'road'));
+      }
+    }
+    // back off the drinking line, looking ALONG the shore across the approach, which is the
+    // opposite of most people's instinct at a waterhole (see CT.pathAt)
+    for (const sh of (W.shore || [])) {
+      if (!near(sh.x, sh.z)) continue;
+      add(sh.x + sh.nx * 8, sh.z + sh.nz * 8, U.headingTo(-sh.nz, sh.nx), 'on the drinking line');
+    }
+    // the floor: somewhere, anywhere, so a trap out in open country still gets an answer
+    for (const R of [90, 170, 250]) for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * U.TAU;
+      add(t.x + Math.cos(a) * R, t.z + Math.sin(a) * R, a + Math.PI, 'in the open bush');
+    }
+    return { list: out, season };
+  }
+
+  /** the best spot within reach, ranked by the number the briefing is going to print */
+  function better(t) {
+    const { list, season } = candidates(t);
+    if (!list.length) return null;
+    /* Shortlist on the cheap proxy (a survey is 0.04 ms, a twelve-night model is 2 ms), then
+       model the few that could plausibly win. Hundreds of road points otherwise cost a second. */
+    list.sort((a, b) => b.pull - a.pull);
+    let best = null;
+    for (const c of list.slice(0, 6)) {
+      const s = spot(c.x, c.z, c.heading, t.height, season);
+      const m = model(s);
+      if (!best || m > best.m) best = { s, m, kind: c.kind, dist: Math.hypot(c.x - t.x, c.z - t.z), dir: U.headingTo(c.x - t.x, c.z - t.z) };
+    }
+    return best;
+  }
+
+  /* ---------------- is there anything to say ---------------- */
+  BR.news = function () {
+    if (!CT || !CT.traps || !CT.traps.length) return null;
+    const out = [];
+    for (const t of CT.traps) {
+      const frames = t.frames || [];
+      const animals = frames.filter((f) => f.spId);
+      out.push({
+        t,
+        label: CT.label(t),
+        nights: t.nights || 0,
+        triggers: t.triggers || 0,
+        animals: animals.length,
+        nameable: animals.filter((f) => f.q >= CT.NAMEABLE).length,
+        /* THE BRIEFING MUST NOT HAND OVER THE ANSWER. A frame knows its species -- the trap
+           engine put it there -- and printing that name would give the player, for free, the
+           identification the whole drive is scored on. This is the gallery bug (HANDOFF, "a
+           saveable photo gallery"), and the fix is the same one and the same convention the
+           rest of the game uses: `GM.life[id] || f.named` -- name it only if this player has
+           already earned that species, here or on an earlier drive. */
+        species: Array.from(new Set(animals.filter((f) => f.q >= CT.NAMEABLE && (GM.life[f.spId] || f.named)).map((f) => f.spId))),
+        unnamed: animals.filter((f) => f.q >= CT.NAMEABLE && !(GM.life[f.spId] || f.named)).length,
+      });
+    }
+    return out.some((r) => r.nights > 0) ? out : null;
+  };
+
+  /* ---------------- the screen ---------------- */
+  BR.render = function (body) {
+    const rows = BR.news();
+    const title = $('sheet-title'); if (title) title.textContent = 'Morning briefing';
+    if (!rows) { body.innerHTML = '<p>No cameras are out. Stop the vehicle, get out on foot and set one where you think something will walk.</p>'; return; }
+
+    let html = '<p class="fine">What your cameras did while you were away &mdash; and whether the places you chose were the right ones.</p>';
+    for (const r of rows) {
+      const t = r.t, a = CT.assess(t);
+      html += '<section><h3 class="lab">' + esc(r.label) + ' &middot; ' + esc(CT.heightOf(t.height).name.toLowerCase())
+        + ', facing ' + esc(CT.compass(t.heading)) + '</h3>';
+
+      /* ---- what actually happened: one sample, reported as one sample ---- */
+      if (!r.nights) html += '<p>Set this drive. Nothing has had a night to walk past it yet.</p>';
+      else {
+        html += '<p><b>' + r.nights + ' night' + (r.nights === 1 ? '' : 's') + ' out.</b> '
+          + r.triggers + ' trigger' + (r.triggers === 1 ? '' : 's') + ', '
+          + (r.animals ? r.animals + ' with an animal in frame, ' + r.nameable + ' good enough to name.'
+            : 'nothing with an animal in it.') + '</p>';
+        const named = r.species.map((id) => esc((LD.speciesById[id] || {}).name || id));
+        if (r.unnamed) named.push('<i>' + r.unnamed + ' you have not named yet &mdash; walk in and read the camera</i>');
+        if (named.length) html += '<p class="fine">' + named.join(' &middot; ') + '</p>';
+      }
+
+      /* ---- the weakest thing about the site, in the game's own words ---- */
+      let worst = null;
+      for (const q of a.parts) if (!worst || q.v < worst.v) worst = q;
+      if (worst && worst.v < 0.6) html += '<p><b>' + esc(worst.name) + '.</b> ' + esc(worst.note) + '</p>';
+
+      /* ---- the place itself: modelled, and labelled as modelled ---- */
+      const mine = model(spot(t.x, t.z, t.heading, t.height, t.season || GM.cfg.season));
+      const b = better(t);
+      html += '<p class="fine"><i>Modelled over ' + NIGHTS + ' nights, the same camera at both places, so this is about the ground and not about luck.</i></p>';
+      if (b && b.m > mine * BETTER) {
+        html += '<p>Where you put it: <b>' + mine.toFixed(1) + '</b> animals a night. '
+          + Math.round(b.dist) + ' m ' + esc(CT.compass(b.dir)) + ' of it, ' + esc(b.kind) + ': <b>'
+          + b.m.toFixed(1) + '</b>. Same camera, same nights, '
+          + (mine > 0.05 ? (b.m / mine).toFixed(1) + '&times; the animals.' : 'and this one sees almost nothing.') + '</p>';
+      } else {
+        /* "Nothing better nearby" is TWO different findings and they must not share a sentence.
+           A trap on a drinking line with nothing better within reach really has been placed
+           well. A trap in open country with nothing better within reach has been placed badly
+           in country that offers nothing -- and telling that player "you picked the ground
+           well" about two animals a night is a straight falsehood the briefing would repeat
+           every morning. Which one it is comes off the TRAP's own ground, not off the search:
+           the search coming back empty says nothing about where you are standing. */
+        const site = t.site || CT.survey(t.x, t.z, t.heading, t.height);
+        const onFeature = pathV(site) > 0.15 || waterV(site) > 0.15;
+        html += '<p>Where you put it: <b>' + mine.toFixed(1) + '</b> animals a night, and nothing within '
+          + REACH + ' m models better. '
+          + (onFeature ? 'You picked the ground well &mdash; move it only when the season does.'
+            : 'But that is thin country, not a good camera: there is no line of travel here and no water '
+              + 'within reach, and nothing nearby has either. The roads and the drinking lines are where '
+              + 'the traffic is &mdash; carry it further next time.') + '</p>';
+      }
+      html += '</section>';
+    }
+    body.innerHTML = html;
+  };
+
+  BR.open = function () {
+    if (GM.state !== 'drive' || GM.overlay) return false;
+    GM.openOverlay('briefing');
+    return true;
+  };
+
+  /* ---------------- getting to it ---------------- */
+  /* THE CAMERA-TRAP KEY, FROM THE VEHICLE. Pressing it at the wheel used to do one thing: tell
+     you to get out and walk. That is still the right answer when you want to SET one, but it is
+     a wasted press when three of your cameras have been out all night and the game has a report
+     for you. No new binding, and nothing to discover: the key is already in the player's hands
+     and the game already talks about it. */
+  const gmAction = GM.action;
+  GM.action = function (act, detail) {
+    if (act === CT.ACTION && GM.state === 'drive' && !GM.overlay && !CT.afoot() && BR.news()) { BR.open(); return; }
+    gmAction.call(GM, act, detail);
+  };
+
+  /* AND ONCE, UNPROMPTED, AT THE START OF A DRIVE. Deferred rather than fired from startDrive:
+     the arrival walk begins there and would be covered over, the guided tour starts a drive of
+     its own and its card would be behind a sheet, and a drive that opens into a wall of text is
+     a drive nobody asked for. So wait until the player is actually at the wheel and nothing else
+     is on screen, and give up after a while rather than ambushing them mid-sighting. */
+  const gmStart = GM.startDrive;
+  GM.startDrive = function (cfg, opt) {
+    gmStart.call(GM, cfg, opt);
+    if (BR.timer) { clearInterval(BR.timer); BR.timer = 0; }
+    if (!BR.news()) return;
+    let tries = 0;
+    BR.timer = setInterval(() => {
+      if (++tries > 40 || GM.state !== 'drive') { clearInterval(BR.timer); BR.timer = 0; return; }
+      if (GM.overlay || (LD.tour && LD.tour.on) || CT.afoot()) return;   // afoot covers the chalet walk too
+      clearInterval(BR.timer); BR.timer = 0;
+      BR.open();
+    }, 500);
+  };
+
+  /* ---------------- test hooks ---------------- */
+  BR.debug = { model, better, spot, NIGHTS };
 })();
 </script>
 </body>
