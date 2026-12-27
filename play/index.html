@@ -4058,7 +4058,7 @@ void main(){
     },
   });
 })();
-/* ==== src/21-data-birds.js — 32 Lowveld birds: field-guide text, ecology, model specs ==== */
+/* ==== src/21-data-birds.js — 37 Lowveld birds: field-guide text, ecology, model specs ==== */
 'use strict';
 (function () {
   const LD = window.LD, U = LD.U, MD = LD.models, css = MD.css;
@@ -4066,6 +4066,15 @@ void main(){
   const WH = [0.96, 0.96, 0.94], BK = [0.08, 0.08, 0.08];
   const D = U.DEG;
   const band = (x, a, b) => x >= a && x <= b;
+  /* HOW NOCTURNAL A SPECIES IS, `eco.night`, IS DERIVED AS `1 - eco.time[1]` WHEN IT IS NOT SAID.
+     That reads "not a midday animal" as "a night animal", and for a bird the two are not the same
+     thing at all: a spurfowl is loud at first light, quiet through the heat and loud again at
+     dusk, and then it flies up into a tree and does nothing until dawn. Found 2026-12-26 while
+     adding the first birds that really ARE nocturnal -- the fallback had both spurfowl at 0.6,
+     the kori bustard at 0.4 and the guineafowl at 0.3, so a camera trap was putting birds that
+     roost all night into its infrared frames, and `CT.activityAt` was also docking their DAYTIME
+     activity in proportion. Those four now say so explicitly. The rule for any bird added here:
+     if it roosts at night, give it a small `night` rather than leaving it to the fallback. */
 
   /* ---------- helpers for bird extras (sizes in head radii unless noted) ---------- */
   const headBall = (c, x, y, z, rx, ry, rz, col) => { const g = c.g; g.part(2); const v0 = g.n; g.ball(x * c.hr, y * c.hr, z * c.hr, rx * c.hr, ry * c.hr, rz * c.hr, col, 3, 6); c.setPlain(v0); };
@@ -4080,13 +4089,37 @@ void main(){
     c.setPlain(v0);
   };
   const ruff = (c, col, k) => { const g = c.g; g.part(1); const v0 = g.n; const r = c.b.neck.r * (c.b.neck.base || 1.5) * (k || 1.5); g.ball(r * 0.2, 0, 0, r * 0.8, r, r, col, 4, 7); c.setPlain(v0); };
+  /* A hoopoe's back and wings are barred black and white while its head, neck and breast stay
+     plain cinnamon, and the folded wing samples the BODY region of the atlas -- so painting the
+     front of that region plain and the rest barred puts the bars where the bird has them. The
+     cinnamon fraction is the one number to touch if it reads wrong. */
+  const texBarredBack = (plain, pale, dark, frac, bars) => (P) => {
+    P.fill('body', pale);
+    P.stripesV('body', dark, bars, 6, 1.4, 0, 1, 1);
+    P.draw('body', (x, w, h) => { x.fillStyle = css(plain); x.fillRect(0, 0, w * frac, h); });
+  };
   const texSpeckle = (ground, spot, cell, r0, r1) => (P) => { P.fill('body', ground); P.spots('body', spot, cell, r0, r1, 0.9, 0.1); };
+  /* A TEXTURED BODY IS MULTIPLIED BY ITS VERTEX COLOUR, so a white bar painted over a cinnamon
+     bird comes out cinnamon and a pale mottle over a dark bird comes out dark -- you cannot
+     multiply your way UP to a lighter colour than the vertex. Four birds here want the texture to
+     be the whole answer, so this hands the body a neutral vertex colour and lets the atlas say
+     everything. `col.base` is deliberately left at the animal's real average colour: it is not
+     used for the textured body at all, but `coatLum()` reads it to decide how light the animal is,
+     and a nightjar that claims to be white is a wrong fact in the one place it still counts. */
+  /* A bird's head ball is built with no UV and then set plain, so UNLIKE the body it can never
+     take an atlas texture -- painting `head` in a `tex` does nothing at all. The only way to break
+     a head up is per vertex, through the `paint` hook. At the segment counts a bird head is built
+     at this reads as mottling, which is exactly what a cryptic bird needs and what the nightjar
+     was missing while its body was beautifully mottled and its head was a smooth ball. */
+  const mottle = (a, b) => (nx, ny, nz) => { const h = Math.sin(nx * 37.1 + ny * 23.7 + nz * 51.3) * 43758.5453, t = h - Math.floor(h); return [U.lerp(a[0], b[0], t), U.lerp(a[1], b[1], t), U.lerp(a[2], b[2], t)]; };
+  const texRules = (part, extra) => (p, a, b, c) => (p === 'body' ? [1, 1, 1] : (extra ? extra(p, a, b, c) : null));
 
   const E = (o) => SP.push(o);
   const FAM = {
     Struthionidae: 'Ostriches', Numididae: 'Guineafowl', Phasianidae: 'Spurfowl and francolins', Anatidae: 'Ducks and geese', Otididae: 'Bustards', Sagittariidae: 'Secretarybird',
     Bucorvidae: 'Ground hornbills', Bucerotidae: 'Hornbills', Coraciidae: 'Rollers', Alcedinidae: 'Kingfishers', Accipitridae: 'Eagles, hawks and vultures', Ciconiidae: 'Storks',
     Ardeidae: 'Herons and egrets', Scopidae: 'Hamerkop', Jacanidae: 'Jacanas', Charadriidae: 'Plovers and lapwings', Buphagidae: 'Oxpeckers', Laniidae: 'Shrikes', Musophagidae: 'Turacos and go-away-birds', Columbidae: 'Pigeons and doves', Threskiornithidae: 'Ibises and spoonbills',
+    Caprimulgidae: 'Nightjars', Strigidae: 'Typical owls', Meropidae: 'Bee-eaters', Sturnidae: 'Starlings', Upupidae: 'Hoopoes',
   };
   LD.FAMILY_NAMES = FAM;
 
@@ -4116,7 +4149,7 @@ void main(){
     age: { vis: 'subtle', text: 'Young birds are browner with a small helmet and dull head colours.' },
     where: 'Open woodland, grassland edges and roadsides, never far from water. Flocks are larger in the dry season.',
     similar: [['natalspurfowl', 'Spurfowl are smaller, brown, and have feathered heads.'], ['swainsonspurfowl', 'Swainson’s spurfowl is brown with a bare red face and no helmet.']],
-    eco: { ab: 3, hab: [1, 0.8, 0.5, 0.7, 0], water: 0.5, time: [1, 0.7, 1], season: [1, 0.8], act: 'groundbird', alert: 18, flee: 7, walk: 0.9, run: 4, juv: [0.1, 0.5], nearRoad: true,
+    eco: { ab: 3, hab: [1, 0.8, 0.5, 0.7, 0], water: 0.5, time: [1, 0.7, 1], season: [1, 0.8], night: 0.06, act: 'groundbird', alert: 18, flee: 7, walk: 0.9, run: 4, juv: [0.1, 0.5], nearRoad: true,
       groups: [[1, ['?', 'a', 5, 10]]] },
     model: { kind: 'bird', base: { len: 0.42, bd: 0.29, bw: 0.27, post: 4, neck: { len: 0.13, r: 0.024, ang: 68, base: 1.8, fy: 0.3 }, head: { r: 0.034, el: 1.15 }, bill: { len: 0.03, d: 0.024, type: 'cone', col: [0.8, 0.7, 0.5], cere: [0.8, 0.2, 0.16] },
       leg: { len: 0.13, r: 0.008, col: [0.22, 0.22, 0.24] }, tail: { len: 0.11, w: 0.16, type: 'fan', ang: -42 }, wing: { span: 0.3, chord: 0.2, tip: 0.7 }, fold: { len: 0.5, d: 0.4, tex: true },
@@ -4133,7 +4166,7 @@ void main(){
     age: { vis: 'subtle', text: 'Young birds are duller with a brownish bill.' },
     where: 'Riverine bush, thickets and koppie bases near water. Pairs or small coveys.',
     similar: [['swainsonspurfowl', 'Swainson’s spurfowl has bare red skin on the face and throat, dark legs, and prefers open grassy country.'], ['guineafowl', 'Guineafowl is larger, grey and spotted, with a bare blue head.']],
-    eco: { ab: 2, hab: [0.5, 0, 1, 0.3, 0.6], water: 0.6, time: [1, 0.4, 1], season: [1, 1], act: 'groundbird', alert: 18, flee: 8, walk: 0.8, run: 4, juv: [0.1, 0.4], nearRoad: true,
+    eco: { ab: 2, hab: [0.5, 0, 1, 0.3, 0.6], water: 0.6, time: [1, 0.4, 1], season: [1, 1], night: 0.08, act: 'groundbird', alert: 18, flee: 8, walk: 0.8, run: 4, juv: [0.1, 0.4], nearRoad: true,
       groups: [[2, ['?', 'a', 2, 2]], [1, ['?', 'a', 3, 5]]] },
     model: { kind: 'bird', base: { len: 0.3, bd: 0.17, bw: 0.16, post: 12, neck: { len: 0.07, r: 0.026, ang: 64, base: 1.5 }, head: { r: 0.032, el: 1.15 }, bill: { len: 0.026, d: 0.018, type: 'cone', col: [0.92, 0.42, 0.14], cere: [0.85, 0.75, 0.3], curve: 0.2 },
       leg: { len: 0.085, r: 0.007, col: [0.9, 0.42, 0.16] }, tail: { len: 0.07, w: 0.1, type: 'fan', ang: -24 }, wing: { span: 0.24, chord: 0.16, tip: 0.7 }, fold: { len: 0.56, d: 0.4 },
@@ -4149,7 +4182,7 @@ void main(){
     age: { vis: 'subtle', text: 'Young birds have paler, feathered throats with only a little red.' },
     where: 'Grassland, open savanna and old lands. Often on roads and mounds early in the morning.',
     similar: [['natalspurfowl', 'Natal spurfowl has a feathered face, an orange-red bill and legs, scaled underparts, and keeps to thickets.'], ['guineafowl', 'Guineafowl is larger, grey and spotted.']],
-    eco: { ab: 2, hab: [0.5, 1, 0, 0.4, 0], water: 0.3, time: [1, 0.4, 1], season: [1, 1], act: 'groundbird', alert: 18, flee: 8, walk: 0.8, run: 4, juv: [0.1, 0.4], nearRoad: true, mound: 0.25,
+    eco: { ab: 2, hab: [0.5, 1, 0, 0.4, 0], water: 0.3, time: [1, 0.4, 1], season: [1, 1], night: 0.08, act: 'groundbird', alert: 18, flee: 8, walk: 0.8, run: 4, juv: [0.1, 0.4], nearRoad: true, mound: 0.25,
       groups: [[2, ['?', 'a', 1, 2]], [1, ['?', 'a', 3, 4]]] },
     model: { kind: 'bird', base: { len: 0.33, bd: 0.18, bw: 0.17, post: 16, neck: { len: 0.08, r: 0.027, ang: 68, base: 1.5 }, head: { r: 0.033, el: 1.15 }, bill: { len: 0.028, d: 0.018, type: 'cone', col: [0.2, 0.17, 0.15], lower: [0.7, 0.3, 0.22], curve: 0.2 },
       leg: { len: 0.1, r: 0.0075, col: [0.2, 0.17, 0.15] }, tail: { len: 0.075, w: 0.1, type: 'fan', ang: -24 }, wing: { span: 0.26, chord: 0.17, tip: 0.7 }, fold: { len: 0.56, d: 0.4 },
@@ -4182,7 +4215,7 @@ void main(){
     age: { vis: 'subtle', text: 'Young birds are smaller with a paler, shorter crest.' },
     where: 'Open grassland with scattered trees. Alone or in pairs, well away from the road edge.',
     similar: [['ostrich', 'Ostrich is far taller with bare neck and legs and cannot fly.'], ['secretarybird', 'Secretarybird is grey with a bare orange face, long crest quills and black thighs.'], ['groundhornbill', 'Ground hornbill is black with a red face.']],
-    eco: { ab: 0.8, hab: [0.15, 1, 0, 0.2, 0], water: 0.1, time: [1, 0.6, 1], season: [1, 1], act: 'bigground', alert: 45, flee: 20, walk: 0.8, run: 5, juv: [0.05, 0.2],
+    eco: { ab: 0.8, hab: [0.15, 1, 0, 0.2, 0], water: 0.1, time: [1, 0.6, 1], season: [1, 1], night: 0.05, act: 'bigground', alert: 45, flee: 20, walk: 0.8, run: 5, juv: [0.05, 0.2],
       groups: [[4, ['m', 'a', 1, 1]], [2, ['f', 'a', 1, 1]], [1, ['m', 'a', 1, 1], ['f', 'a', 1, 1]]] },
     model: { kind: 'bird', base: { len: 0.78, bd: 0.4, bw: 0.38, post: 8, neck: { len: 0.44, r: 0.058, ang: 80, base: 1.7, top: 0.8, fy: 0.3 }, head: { r: 0.062, el: 1.35 }, bill: { len: 0.1, d: 0.034, type: 'dagger', col: [0.8, 0.76, 0.6] },
       leg: { len: 0.55, r: 0.016, col: [0.82, 0.76, 0.5], toe: 0.06, knee: true }, tail: { len: 0.28, w: 0.3, type: 'fan', ang: -10 }, wing: { span: 1.0, chord: 0.46, tip: 0.7 }, fold: { len: 0.56, d: 0.4 }, crestH: 0.03,
@@ -4612,6 +4645,155 @@ void main(){
       leg: { len: 0.04, r: 0.006, col: BK }, tail: { len: 0.25, w: 0.085, type: 'long', ang: -6 }, wing: { span: 0.3, chord: 0.16, tip: 0.75 }, fold: { len: 0.62, d: 0.42 }, crestH: 0.06,
       col: { base: [0.6, 0.61, 0.62], back: [0.56, 0.57, 0.58], breast: [0.62, 0.63, 0.64], belly: [0.64, 0.65, 0.66], wing: [0.56, 0.57, 0.58], flight: [0.46, 0.47, 0.48], tail: [0.5, 0.51, 0.52], head: [0.6, 0.61, 0.62], neck: [0.6, 0.61, 0.62] },
       extra: (c) => crest(c, 5, 2.1, [0.56, 0.57, 0.58], -0.55, 0.35, 18, 0.08) }, juv: { scale: 0.85 } } });
+
+  /* ---------- the night list, and five families the reserve did not have ----------
+     Added 2026-12-26. Before this the game held 32 birds and not one of them was a night bird,
+     while fourteen mammals were -- so the camera trap, which scores a night frame at +10 and runs
+     through whole nights, had no bird at all to photograph in the dark. A nightjar and an
+     eagle-owl close that, and both are also genuinely on the last half hour of an afternoon
+     drive, which is where the dusk band already is.
+     Writing that sentence is what found the bug described at the top of this file: the TRAP did
+     not agree that no bird was nocturnal. It had both spurfowl at 0.60 and three more above 0.20,
+     off a fallback that cannot tell a bird which hates the midday heat from one which is awake at
+     two in the morning. So the gap was real AND the instrument reading it was wrong; the fix for
+     the second is in `CT.nightOf`.
+     The other three are plain gaps: bee-eaters, starlings and hoopoes are three of the families a
+     first-time visitor actually names, and the reserve had none of them. */
+
+  E({ id: 'fierynightjar', group: 'bird', name: 'Fiery-necked nightjar', sci: 'Caprimulgus pectoralis', genus: 'Caprimulgus', family: 'Caprimulgidae', order: 'Caprimulgiformes',
+    rarity: 'common', stats: 'Length 23–25 cm',
+    blurb: 'Invisible by day and unmistakable after dark: the bird that sits in the road in the last of the light.',
+    marks: ['Cryptic mottled grey-brown, like a piece of bark or leaf litter', 'Rufous collar across the hindneck — the “fiery” neck', 'Very large dark eye, tiny bill with a huge gape, almost no legs', 'Lies flat along the ground or lengthwise on a branch, never upright'],
+    sex: { vis: 'subtle', text: 'The male has white patches in the wing and white tips to the outer tail feathers; on the female these are buff. Both are hard to judge in poor light — Unsure is often the honest answer.' },
+    age: { vis: 'none', text: 'Young birds look like the female. Record Unsure.' },
+    where: 'Broadleaved woodland and the edges of tracks. Roosts on the ground or along a branch by day, where you will walk past it; hunts from dusk, often from the warm surface of a road.',
+    similar: [['crownedlapwing', 'Crowned lapwing is also on open ground, but stands tall on long red legs and is active in daylight.'], ['natalspurfowl', 'Spurfowl are plump, upright and feathered to the eye, and run rather than crouch.']],
+    eco: { ab: 1.6, hab: [1, 0.3, 0.8, 0.25, 0.25], water: 0.2, time: [0.75, 0.04, 1], season: [1, 1], act: 'nightjar', alert: 11, flee: 4, walk: 0.3, run: 2, juv: [0.05, 0.25], nearRoad: true, night: 0.95, overcast: 1.4,
+      groups: [[6, ['?', 'a', 1, 1]], [1, ['?', 'a', 2, 2]]] },
+    model: { kind: 'bird',
+      base: { len: 0.15, bd: 0.062, bw: 0.085, post: 5, neck: { len: 0.01, r: 0.03, ang: 48, base: 1.15 }, head: { r: 0.03, el: 0.95, eyeX: 0.02 },
+        bill: { len: 0.008, d: 0.008, w: 0.017, type: 'flat', col: [0.2, 0.17, 0.15] },
+        leg: { len: 0.013, r: 0.004, col: [0.42, 0.38, 0.33], toe: 0.012, fx: 0.4 }, tail: { len: 0.125, w: 0.07, type: 'long', ang: -2 },
+        wing: { span: 0.27, chord: 0.072, tip: 0.5, sweep: 0.3 }, fold: { len: 0.95, d: 0.3, y: 0.02, tex: true },
+        tex: (P) => { P.grad('body', [[0, [0.42, 0.37, 0.3]], [0.55, [0.54, 0.48, 0.38]], [1, [0.64, 0.58, 0.47]]]); P.spots('body', [0.2, 0.17, 0.13], 6, 0.8, 2.3, 0.9, 0.15); P.spots('body', [0.84, 0.77, 0.6], 10, 0.5, 1.3, 1, 0.42); P.stripesV('body', [0.26, 0.22, 0.17], 16, 2.2, 3, 0, 1, 0.45); },
+        paint: (function () { const mh = mottle([0.26, 0.22, 0.17], [0.62, 0.56, 0.45]); return texRules('body', (part, nx, ny, nz) => (part === 'head' ? mh(nx, ny, nz) : null)); }()),
+        col: { base: [0.44, 0.39, 0.31], back: [0.4, 0.35, 0.28], breast: [0.48, 0.42, 0.33], belly: [0.54, 0.48, 0.38], wing: [0.84, 0.8, 0.72], flight: [0.34, 0.3, 0.25], tail: [0.4, 0.35, 0.28], head: [0.44, 0.38, 0.3], crown: [0.34, 0.29, 0.23], neck: [0.5, 0.42, 0.32], nape: [0.6, 0.36, 0.22], chin: [0.84, 0.78, 0.62], under: [0.5, 0.44, 0.35], underFlight: [0.34, 0.3, 0.25], eye: [0.06, 0.05, 0.05] },
+        /* The rictal bristles round the gape are most of why the face reads as a nightjar's rather
+           than as a small blunt bird, and they are too fine to be geometry at this size: a pair of
+           dark flattened slivers at the corners of the mouth is what carries at twenty metres.
+           There is NO rufous collar ball here, and that is deliberate -- the first version used
+           `ruff()` and the bird came out wearing an orange lifebelt. The "fiery" neck is a narrow
+           wash across the hindneck, which is what `col.nape` already is. */
+        extra: (c) => headPair(c, 0.8, -0.12, 0.46, 0.24, 0.05, 0.1, [0.17, 0.14, 0.11]) },
+      m: { wing: { tipCol: WH, tipAt: 0.6 }, col: { tailTip: WH } },
+      f: { wing: { tipCol: [0.84, 0.74, 0.52], tipAt: 0.64 }, col: { tailTip: [0.84, 0.76, 0.56] } },
+      juv: { scale: 0.86, wing: { tipCol: [0.78, 0.7, 0.52], tipAt: 0.68 } } } });
+
+  E({ id: 'verreauxeagleowl', group: 'bird', name: 'Verreaux’s eagle-owl', sci: 'Bubo lacteus', genus: 'Bubo', family: 'Strigidae', order: 'Strigiformes',
+    rarity: 'uncommon', stats: 'Height 58–66 cm · wingspan up to 1.4 m',
+    blurb: 'Africa’s largest owl, and the only one with pink eyelids. A grey ghost in a big riverine tree.',
+    marks: ['Very large and pale grey all over, finely barred', 'Dark eyes — not yellow — set in a pale face with a heavy black rim', 'Bright pink eyelids, obvious every time it blinks', 'Short ear tufts, usually laid flat and easy to miss'],
+    sex: { vis: 'none', text: 'The sexes look the same; the female is larger, which you cannot judge on a lone bird. Record Unsure.' },
+    age: { vis: 'subtle', text: 'Young birds are greyer and more barred, with a less defined face. The pink eyelids are there from the start.' },
+    where: 'Large trees along rivers and drainage lines, where it roosts through the day. Small birds mobbing one spot in a canopy is often how it is found.',
+    similar: [['tawnyeagle', 'Tawny eagle is brown, has a yellow eye set at the side of the head and a long hooked bill, and hunts by day.'], ['bateleur', 'Bateleur has a bare red face, black plumage and a tail so short it looks cut off.']],
+    eco: { ab: 0.5, hab: [0.8, 0.15, 1, 0.45, 0.35], water: 0.45, time: [0.9, 0.12, 1], season: [1, 1], act: 'percher', alert: 32, flee: 14, juv: [0.05, 0.2], night: 0.9, overcast: 1.2, perch: ['fig', 'leadwood', 'jackal', 'marula', 'monkeythorn', 'snag', 'knob', 'willow'],
+      groups: [[4, ['?', 'a', 1, 1]], [1, ['?', 'a', 2, 2]]] },
+    model: { kind: 'bird',
+      base: { len: 0.4, bd: 0.29, bw: 0.28, post: 64, neck: { len: 0.028, r: 0.1, ang: 82, base: 1.1 }, head: { r: 0.102, el: 0.78, eyeX: 0.06 },
+        bill: { len: 0.034, d: 0.03, w: 0.024, type: 'hook', col: [0.78, 0.76, 0.66], tip: [0.86, 0.85, 0.78] },
+        leg: { len: 0.1, r: 0.022, col: [0.76, 0.75, 0.71], toe: 0.05, footCol: [0.5, 0.47, 0.42], fx: 0.45 },
+        tail: { len: 0.2, w: 0.15, type: 'fan', ang: -12 }, wing: { span: 0.62, chord: 0.34, tip: 0.78 }, fold: { len: 0.76, d: 0.5, y: 0.03, tex: true },
+        // the fold is textured too, so its own colours go neutral and the vermiculation carries
+        // through onto the closed wing instead of being flattened under a solid grey
+        tex: (P) => { P.grad('body', [[0, [0.47, 0.46, 0.44]], [1, [0.66, 0.65, 0.62]]]); P.stripesV('body', [0.3, 0.29, 0.29], 74, 1, 2.4, 0.04, 1, 0.55); },
+        col: { base: [0.63, 0.62, 0.6], back: [0.58, 0.57, 0.55], breast: [0.68, 0.67, 0.65], belly: [0.72, 0.71, 0.69], wing: [0.78, 0.77, 0.75], flight: [0.58, 0.57, 0.56], tail: [0.5, 0.49, 0.47], head: [0.6, 0.59, 0.57], face: [0.82, 0.81, 0.78], neck: [0.64, 0.63, 0.61], under: [0.74, 0.73, 0.71], underFlight: [0.6, 0.59, 0.57], eye: [0.14, 0.1, 0.08] },
+        /* The facial disc is what makes an owl an owl, and it is a RIM rather than a patch: a dark
+           border round a pale face. `C.face` already lightens the front of the head, so this only
+           has to darken the ring where the disc ends. */
+        paint: texRules('body', (part, nx, ny) => (part === 'head' && nx > -0.05 && nx < 0.34 && Math.abs(ny) < 0.72 ? [0.2, 0.18, 0.17] : null)),
+        /* The pink eyelids. Pale flattened crescents sitting just above each eye, which is where
+           they show on a bird that is awake; blinking is not modelled, and this reads as the field
+           mark either way. Nothing else in the game is this colour. */
+        extra: (c) => headPair(c, 0.6, 0.34, 0.74, 0.28, 0.12, 0.2, [0.94, 0.62, 0.64]) },
+      juv: { scale: 0.8, col: { face: [0.72, 0.71, 0.69] } } } });
+
+  E({ id: 'whitefrontedbeeeater', group: 'bird', name: 'White-fronted bee-eater', sci: 'Merops bullockoides', genus: 'Merops', family: 'Meropidae', order: 'Coraciiformes',
+    rarity: 'common', stats: 'Length 22–24 cm',
+    blurb: 'A river-bank bird that lives in colonies in holes in the earth, and hawks insects from a bare twig over the water.',
+    marks: ['Scarlet throat below a white chin and forehead', 'Broad black mask through the eye', 'Green above, cinnamon-buff below, with a blue rump and vent', 'Square tail with no streamers; long slender decurved bill'],
+    sex: { vis: 'none', text: 'Males and females are identical. Record Unsure.' },
+    age: { vis: 'obvious', text: 'Young birds have a pale buff throat instead of scarlet, and duller green upperparts.' },
+    where: 'Rivers and dongas with vertical earth banks, where colonies of dozens nest in tunnels. Almost always within sight of water.',
+    similar: [['lilacbreastedroller', 'Roller is much bigger and heavier, with a lilac breast and long tail streamers.'], ['woodlandkingfisher', 'Woodland kingfisher is pale blue and white with a short red-and-black dagger bill.']],
+    eco: { ab: 2.8, hab: [0.35, 0.25, 1, 0.8, 0], water: 0.85, time: [1, 1, 1], season: [1, 1], act: 'percher', alert: 13, flee: 6, juv: [0.1, 0.35], nearWater: 340, perch: ['willow', 'snag', 'jackal', 'fig', 'knob', 'marula'],
+      groups: [[2, ['?', 'a', 3, 6]], [1, ['?', 'a', 7, 14]]] },
+    model: { kind: 'bird',
+      base: { len: 0.1, bd: 0.055, bw: 0.05, post: 58, neck: { len: 0.015, r: 0.021, ang: 74, base: 1.25 }, head: { r: 0.025, el: 1.15 },
+        bill: { len: 0.042, d: 0.011, w: 0.009, type: 'cone', curve: 0.22, col: BK },
+        leg: { len: 0.016, r: 0.003, col: [0.3, 0.27, 0.25] }, tail: { len: 0.082, w: 0.036, type: 'long', ang: -8 },
+        wing: { span: 0.17, chord: 0.076, tip: 0.62 }, fold: { len: 0.66, d: 0.4 },
+        col: { base: [0.32, 0.55, 0.29], back: [0.3, 0.52, 0.28], breast: [0.82, 0.15, 0.11], belly: [0.78, 0.53, 0.31], wing: [0.3, 0.52, 0.28], flight: [0.3, 0.36, 0.26], tail: [0.26, 0.42, 0.48], rump: [0.24, 0.4, 0.78], head: [0.3, 0.5, 0.3], crown: [0.3, 0.46, 0.28], face: BK, chin: [0.95, 0.95, 0.92], neck: [0.82, 0.15, 0.11], under: [0.78, 0.53, 0.31], underFlight: [0.6, 0.45, 0.3], eye: [0.5, 0.05, 0.05] },
+        /* The white forehead sits ABOVE the black mask, so it cannot come from `C.crown` (which is
+           read off height alone and would whiten the whole crown). It is the one mark that names
+           this bee-eater rather than the other six, so it is worth the hook. */
+        paint: (part, nx, ny) => (part === 'head' && nx > 0.26 && ny > 0.42 && ny < 0.82 ? [0.96, 0.96, 0.93] : null) },
+      juv: { scale: 0.92, col: { breast: [0.84, 0.76, 0.56], neck: [0.84, 0.76, 0.56], base: [0.38, 0.5, 0.33], back: [0.36, 0.48, 0.32], wing: [0.36, 0.48, 0.32] } } } });
+
+  E({ id: 'capeglossystarling', group: 'bird', name: 'Cape glossy starling', sci: 'Lamprotornis nitens', genus: 'Lamprotornis', family: 'Sturnidae', order: 'Passeriformes',
+    rarity: 'abundant', stats: 'Length 25 cm',
+    blurb: 'The bird at every picnic site: glossy blue-green, bright-eyed, and entirely unafraid of you.',
+    marks: ['Uniform glossy blue-green, shifting towards blue on the back in strong light', 'Bright orange-yellow eye, obvious at close range', 'A darker patch through the ear coverts', 'Short square tail — not a long one'],
+    sex: { vis: 'none', text: 'Males and females are identical. Record Unsure.' },
+    age: { vis: 'obvious', text: 'Young birds are dull sooty-grey with little gloss and a dark eye, and can look like a different bird entirely.' },
+    where: 'Everywhere there are trees: woodland, camps, picnic sites and roadsides. Feeds on the ground in pairs or loose parties and flies up into a tree when disturbed.',
+    similar: [['redbilledoxpecker', 'Oxpecker is small, plain brown and buff, has a red bill, and clings to a mammal rather than walking on the ground.'], ['magpieshrike', 'Magpie shrike is matt black and white with a very long tail.']],
+    eco: { ab: 4.5, hab: [1, 0.6, 0.9, 0.5, 0.45], water: 0.3, time: [1, 0.95, 1], season: [1, 1], act: 'starling', alert: 12, flee: 5, walk: 0.7, run: 3, juv: [0.1, 0.35], nearRoad: true, perch: ['marula', 'knob', 'umbrella', 'snag', 'jackal', 'fig', 'monkeythorn', 'leadwood'],
+      groups: [[2, ['?', 'a', 2, 4]], [1, ['?', 'a', 5, 9]], [1, ['?', 'a', 1, 1]]] },
+    model: { kind: 'bird',
+      base: { len: 0.125, bd: 0.07, bw: 0.062, post: 44, neck: { len: 0.02, r: 0.025, ang: 72, base: 1.3 }, head: { r: 0.027, el: 1.12 },
+        bill: { len: 0.024, d: 0.013, w: 0.011, type: 'cone', col: BK },
+        leg: { len: 0.03, r: 0.0045, col: BK }, tail: { len: 0.09, w: 0.052, type: 'long', ang: -8 },
+        wing: { span: 0.2, chord: 0.1, tip: 0.62 }, fold: { len: 0.64, d: 0.42, tex: true },
+        /* A glossy starling is not ONE colour, it is an angle: blue on the mantle, green on the
+           flanks, darker teal underneath. A dorsal-to-ventral gradient is the honest way to say
+           that with no iridescence model, and it is what stops the bird reading as flat teal. */
+        tex: (P) => { P.grad('body', [[0, [0.11, 0.33, 0.58]], [0.38, [0.13, 0.5, 0.48]], [0.72, [0.12, 0.46, 0.34]], [1, [0.08, 0.3, 0.33]]]); P.spots('body', [0.06, 0.2, 0.3], 7, 0.7, 1.5, 1, 0.55); },
+        paint: texRules('body'),
+        col: { base: [0.13, 0.45, 0.45], back: [0.12, 0.42, 0.5], breast: [0.15, 0.5, 0.47], belly: [0.12, 0.4, 0.42], wing: [0.92, 0.95, 0.96], flight: [0.1, 0.3, 0.4], tail: [0.1, 0.36, 0.44], head: [0.16, 0.52, 0.48], face: [0.07, 0.24, 0.28], neck: [0.15, 0.5, 0.47], under: [0.12, 0.4, 0.42], underFlight: [0.09, 0.26, 0.32], eye: [0.96, 0.62, 0.06] } },
+      juv: { scale: 0.9, tex: null, col: { base: [0.26, 0.3, 0.3], back: [0.24, 0.28, 0.29], breast: [0.3, 0.33, 0.32], belly: [0.33, 0.35, 0.34], wing: [0.23, 0.27, 0.28], flight: [0.16, 0.18, 0.19], tail: [0.2, 0.23, 0.24], head: [0.26, 0.3, 0.3], face: [0.2, 0.23, 0.24], neck: [0.27, 0.3, 0.3], eye: [0.24, 0.18, 0.12] } } } });
+
+  E({ id: 'africanhoopoe', group: 'bird', name: 'African hoopoe', sci: 'Upupa africana', genus: 'Upupa', family: 'Upupidae', order: 'Bucerotiformes',
+    rarity: 'common', stats: 'Length 25–28 cm',
+    blurb: 'Cinnamon and barred black-and-white, with a crest it throws open the moment it lands.',
+    marks: ['Cinnamon-orange head, neck and breast', 'Black-and-white barred back, wings and tail', 'Long crest, black-tipped, raised in a fan on landing and folded flat when walking', 'Long thin decurved black bill, used to probe soft ground'],
+    sex: { vis: 'subtle', text: 'The male is a richer cinnamon with cleaner white wing bars; the female is duller and buffier below. Easy to get wrong — Unsure is a fair answer.' },
+    age: { vis: 'subtle', text: 'Young birds are duller, with a shorter bill and a stubby crest.' },
+    where: 'Open woodland, short grass, camp lawns and roadsides. Walks steadily with the crest down, stopping to drive the bill into the soil. The flight is floppy and butterfly-like.',
+    similar: [['goawaybird', 'Go-away-bird is much bigger, plain grey all over, and its crest is a wispy point rather than a barred fan.'], ['redbilledhornbill', 'Hornbills have a huge curved red or yellow bill and plain white underparts, and no crest.']],
+    eco: { ab: 1.8, hab: [1, 0.8, 0.55, 0.3, 0.25], water: 0.15, time: [1, 0.85, 1], season: [1, 1], act: 'groundbird', alert: 15, flee: 7, walk: 0.5, run: 2.5, juv: [0.1, 0.3], nearRoad: true,
+      groups: [[4, ['?', 'a', 1, 1]], [2, ['m', 'a', 1, 1], ['f', 'a', 1, 1]]] },
+    model: { kind: 'bird',
+      base: { len: 0.12, bd: 0.058, bw: 0.054, post: 20, neck: { len: 0.025, r: 0.022, ang: 62, base: 1.3 }, head: { r: 0.026, el: 1.1 },
+        bill: { len: 0.056, d: 0.009, w: 0.008, type: 'cone', curve: 0.3, col: [0.16, 0.14, 0.13] },
+        leg: { len: 0.024, r: 0.004, col: [0.32, 0.29, 0.27] }, tail: { len: 0.095, w: 0.056, type: 'long', ang: -6 },
+        wing: { span: 0.2, chord: 0.11, tip: 0.66, tipCol: [0.1, 0.09, 0.09], tipAt: 0.78 }, fold: { len: 0.68, d: 0.42, tex: true }, crestH: 0.03,
+        tex: texBarredBack([0.88, 0.55, 0.25], [0.96, 0.94, 0.88], [0.09, 0.08, 0.08], 0.34, 9),
+        paint: texRules('body'),
+        col: { base: [0.78, 0.5, 0.26], back: [0.8, 0.49, 0.22], breast: [0.88, 0.56, 0.27], belly: [0.9, 0.72, 0.5], wing: [0.95, 0.94, 0.9], flight: [0.9, 0.88, 0.84], tail: [0.1, 0.09, 0.09], head: [0.88, 0.56, 0.26], neck: [0.88, 0.56, 0.26], under: [0.9, 0.74, 0.54], underFlight: [0.14, 0.13, 0.13], eye: [0.12, 0.1, 0.09] },
+        /* Two things no colour slot can say. The crest is a fan of long feathers with BLACK TIPS,
+           so the tube takes a colour function rather than a colour. And the tail's white bar sits
+           across the MIDDLE of the tail, while `C.tailTip` only ever paints the far end -- so the
+           bar is drawn here, into part 7, at the place the bird actually has it. */
+        extra: (c) => {
+          crest(c, 7, 1.7, (u) => (u > 0.68 ? [0.09, 0.08, 0.08] : [0.87, 0.54, 0.25]), -0.15, 0.78, 58, 0.09);
+          const g = c.g, T = c.b.tail, tl = T.len, tw = T.w / 2, th = Math.max(0.0035, c.BD * 0.05);
+          g.part(7); const v0 = g.n;
+          g.ball(-tl * 0.46, 0, 0, tl * 0.1, th * 1.1, tw * 0.95, [0.96, 0.95, 0.9], 3, 7);
+          c.setPlain(v0);
+        } },
+      f: { col: { base: [0.78, 0.52, 0.3], breast: [0.8, 0.55, 0.34], head: [0.8, 0.55, 0.33], neck: [0.8, 0.55, 0.33], belly: [0.86, 0.74, 0.58] } },
+      juv: { scale: 0.86, bill: { len: 0.036 }, crestH: 0.015 } } });
 
   // lookups
   LD.speciesById = {};
@@ -7853,6 +8035,13 @@ void main(){
     wader: { stand: [4, 4, 4], feed: [4, 3, 4], walk: [1.5, 1.5, 1.5] },
     waterfowl: { swim: [3, 3, 3], stand: [3, 3, 3], feed: [2, 1.5, 2], sit: [1, 2.5, 1] },
     oxpecker: { ride: [10, 10, 10] },
+    // A nightjar squats on bare ground or along a branch and does essentially nothing until it
+    // hunts, which is after the gates have closed. Giving it `groundbird` would have had it
+    // walking and pecking about in the open, which is not a thing a nightjar does.
+    nightjar: { sit: [8, 9, 7], stand: [2, 1, 2.5], walk: [0.5, 0.15, 0.8] },
+    // A glossy starling genuinely splits its time between a perch and the ground, which no
+    // existing table does: `percher` never comes down and `groundbird` never goes up.
+    starling: { perch: [4, 4, 4], feed: [4, 4, 4], walk: [2.5, 2, 2.5], stand: [1.5, 1.5, 1.5] },
     // reptiles are ectotherms, so their day runs the other way round from a mammal's: the middle of
     // the morning is when they are out and moving, and the heat of the afternoon is when they stop
     tortoise: { feed: [4, 5, 4], walk: [3, 2.5, 3], stand: [2, 2, 2], drink: [0.3, 0.8, 0.4], lie: [0.4, 1.6, 0.4] },
@@ -16510,6 +16699,22 @@ void main(){
     stork: { note: "Almost silent. The sound a stork makes is its bill: a hollow wooden clattering, usually at the nest.", carry: 8, say: (c, d, at) => { for (let i = 0; i < 11; i++) { const t2 = at + i * 0.075; burst(c, d, t2, 0.035, 1500 + Math.random() * 900, 3, 0.9); tone(c, d, t2, 0.03, 620, 420, 'square', 0.3); } return 0.9; } },
     shrike: { note: "A clear repeated whistle, sometimes answered back and forth between a pair.", carry: 7, say: (c, d, at) => { for (let i = 0; i < 4; i++) tone(c, d, at + i * 0.3, 0.16, 2000, 2500, 'sine', 0.3, [14, 60]); return 1.1; } },
     croak: { note: "Mostly silent. A deep croak, and bill-clattering at the nest, is all you are likely to get.", carry: 7, say: (c, d, at) => { tone(c, d, at, 0.3, 190, 130, 'sawtooth', 0.4, [28, 50]); burst(c, d, at, 0.3, 900, 1.2, 0.2); return 0.5; } },
+    /* The five birds added 2026-12-26. Two of them are NIGHT voices, which this file had almost
+       none of: before the nightjar and the eagle-owl the only things calling after dark were four
+       mammals and a croak. Nothing in CHORUS changes -- the dawn mix is one Joel has listened to
+       and signed off, and adding a voice costs that mix nothing while adding a chorus bird would
+       change what the morning sounds like. */
+    nightjar: {
+      note: "A clear mournful whistle that falls away into a quavering trill, from the dark. Generations have heard the words \u201cGood Lord deliver us\u201d in it.",
+      carry: 13, say: (c, d, at) => { tone(c, d, at, 0.44, 1480, 1740, 'sine', 0.44, [5, 25]); for (let i = 0; i < 15; i++) tone(c, d, at + 0.52 + i * 0.042, 0.05, 1700 - i * 44, 1650 - i * 44, 'sine', 0.3 * (1 - i / 21), [34, 110]); return 1.35; },
+    },
+    eagleowl: {
+      note: "A deep, grunting hoo-hoo, much more a pig than an owl, carrying a long way through still night air.",
+      carry: 22, say: (c, d, at) => { const n = 2 + ((Math.random() * 2) | 0); for (let i = 0; i < n; i++) { const t2 = at + i * 0.56; tone(c, d, t2, 0.26, 116, 94, 'sine', 0.62, [10, 40]); tone(c, d, t2, 0.26, 232, 190, 'sine', 0.14); burst(c, d, t2, 0.2, 250, 1.4, 0.1, 'lowpass'); } return n * 0.56 + 0.3; },
+    },
+    beeeater: { note: "A liquid, nasal chattering, several birds at once. A bank colony is heard long before it is seen.", carry: 6, say: (c, d, at) => { for (let i = 0; i < 7; i++) { const t2 = at + i * 0.13 + Math.random() * 0.04; tone(c, d, t2, 0.09, 1820, 2280, 'sawtooth', 0.26, [26, 70]); } return 1.0; } },
+    starling: { note: "A slurred, burry warble with a scratchy edge to it, from a perch or from the ground. The voice of every picnic site.", carry: 5, say: (c, d, at) => { let t2 = at; for (let i = 0; i < 6; i++) { const f = 900 + Math.random() * 1500; tone(c, d, t2, 0.11, f, f * (0.6 + Math.random() * 0.9), 'sawtooth', 0.24, [32, 120]); burst(c, d, t2, 0.09, f * 1.6, 2.2, 0.12); t2 += 0.13; } return t2 - at; } },
+    hoopoe: { note: "A low, far-carrying hoop-hoop-hoop: three soft notes on one pitch, then a pause, then three more.", carry: 10, say: (c, d, at) => { for (let i = 0; i < 3; i++) tone(c, d, at + i * 0.2, 0.12, 560, 520, 'sine', 0.46, [7, 20]); return 0.78; } },
     // The one reptile with a voice, and it is a big one. A bellowing male carries right across a
     // dam, and on the mud at two hundred metres a crocodile is a log until it is not.
     croc: {
@@ -16708,6 +16913,9 @@ void main(){
     marabou: 'stork', saddlebilledstork: 'stork', yellowbilledstork: 'stork',
     magpieshrike: 'shrike',
     secretarybird: 'croak',
+    // the five of 2026-12-26
+    fierynightjar: 'nightjar', verreauxeagleowl: 'eagleowl', whitefrontedbeeeater: 'beeeater',
+    capeglossystarling: 'starling', africanhoopoe: 'hoopoe',
     // the two reptiles with a voice; the rest really are near-mute
     nilecrocodile: 'croc', puffadder: 'puffadder',
   };
@@ -16815,21 +17023,22 @@ void main(){
      those also set the balance of the elements INSIDE one call -- a kudu's bark is a crack of
      noise over a boom of tone, and only noiseNorm() can make those two meet correctly. */
   const LVL = {
-    aardvark: 0.09047, baboon: 0.6224, bird: 0.1973, brownhyena: 0.4012,
-    buffalo: 0.3646, bushbuck: 0.2434, bustard: 0.386, caracal: 0.5691,
-    cheetah: 0.2093, civet: 0.2726, croak: 0.2096, croc: 0.4612,
-    dove: 0.1062, duiker: 0.1793, eagle: 0.6375, elephant: 0.5494,
-    fisheagle: 2.189, francolin: 0.3786, giraffe: 0.1808, goaway: 0.3971,
-    goose: 0.4013, groundhornbill: 0.5056, grunt: 0.2032, guineafowl: 0.5149,
-    hadeda: 0.8258, hamerkop: 0.4563, heron: 0.318, hippo: 1.004,
-    honeybadger: 0.3227, hornbill: 0.3344, hyena: 0.7517, impala: 0.1803,
-    jacana: 0.2007, jackal: 0.8766, kingfisher: 0.378, kudu: 0.3077,
-    lapwing: 0.3958, leopard: 0.6621, lion: 1.282, mongoose: 0.2019,
-    nyala: 0.2536, ostrich: 0.44, oxpecker: 0.2186, porcupine: 0.6238,
-    puffadder: 0.07385, rhino: 0.2446, roller: 0.1961, serval: 0.7643,
-    shrike: 0.2374, squirrel: 0.1903, steenbok: 0.1282, stork: 0.1726,
-    vervet: 0.4461, vulture: 0.2287, warthog: 0.1634, waterbuck: 0.1817,
-    wilddog: 0.3993, wildebeest: 0.392, zebra: 0.2631,
+    aardvark: 0.08306, baboon: 0.5911, beeeater: 0.3341, bird: 0.1972,
+    brownhyena: 0.4444, buffalo: 0.3299, bushbuck: 0.2409, bustard: 0.386,
+    caracal: 0.5572, cheetah: 0.2093, civet: 0.2747, croak: 0.2053,
+    croc: 0.483, dove: 0.1062, duiker: 0.1804, eagle: 0.6375,
+    eagleowl: 0.4618, elephant: 0.4656, fisheagle: 2.189, francolin: 0.3725,
+    giraffe: 0.172, goaway: 0.3971, goose: 0.3981, groundhornbill: 0.5056,
+    grunt: 0.2255, guineafowl: 0.475, hadeda: 0.8258, hamerkop: 0.4563,
+    heron: 0.3161, hippo: 0.9832, honeybadger: 0.3121, hoopoe: 0.2551,
+    hornbill: 0.3344, hyena: 0.7517, impala: 0.1881, jacana: 0.2053,
+    jackal: 0.8538, kingfisher: 0.378, kudu: 0.2657, lapwing: 0.3922,
+    leopard: 0.6967, lion: 1.352, mongoose: 0.1885, nightjar: 0.3452,
+    nyala: 0.2615, ostrich: 0.4596, oxpecker: 0.2151, porcupine: 0.5749,
+    puffadder: 0.0749, rhino: 0.2509, roller: 0.2003, serval: 0.7643,
+    shrike: 0.2374, squirrel: 0.1887, starling: 0.2203, steenbok: 0.1282,
+    stork: 0.1612, vervet: 0.3389, vulture: 0.2284, warthog: 0.1896,
+    waterbuck: 0.1615, wilddog: 0.3993, wildebeest: 0.366, zebra: 0.2724,
   };
 
   /* ---------- real recordings, where a synthesiser will always be an impression ----------
@@ -17303,6 +17512,12 @@ void main(){
     duiker: [0.08, 'dawn'], steenbok: [0.08, 'dawn'],
     // night, and water at night
     croak: [1.5, 'night'], hippo: [0.7, 'night'], jackal: [0.3, 'dawn'],
+    // The first birds in this table that are keyed to the DARK. A fiery-necked nightjar calls
+    // steadily all night and is the sound most people remember from a lowveld camp after the
+    // generator goes off; an eagle-owl grunts a few times an hour and is worth it when it does.
+    nightjar: [1.2, 'night'], eagleowl: [0.3, 'night'],
+    // and the three day birds
+    starling: [1.0, 'day'], beeeater: [0.7, 'day'], hoopoe: [0.6, 'day'],
     // the carnivores. Every one of these is a sound you remember BECAUSE you so rarely get it.
     hyena: [0.15, 'night'], lion: [0.12, 'night'], wilddog: [0.08, 'dawn'], leopard: [0.05, 'night'],
     honeybadger: [0.05, 'night'], cheetah: [0.04, 'day'], croc: [0.03, 'any'], giraffe: [0.03, 'day'],
@@ -17367,6 +17582,11 @@ void main(){
   // commonest sound in the real lowveld. It is in here because the BIRD exists, not because the
   // VOICE does. If the species ever goes away again, so does this entry.)
   const CHORUS = ['dove', 'shrike', 'roller', 'goaway', 'hornbill', 'francolin', 'guineafowl'];
+  // Exported so a test can assert this list is UNCHANGED. The mix Joel signed off is the dawn
+  // chorus as much as it is the per-voice levels, and adding a species to the game is the
+  // obvious moment to quietly widen it. Five birds landed on 2026-12-26 and none of them is
+  // in here; if one ever should be, that is an ear call of his, not a tidy-up.
+  SND.CHORUS = CHORUS;
   // far enough back that it reads as country rather than as an animal. Checked by test, not ear.
   const CHORUS_GAIN = 0.1;
   /** calls per second the chorus should be making, from the real sun rather than from the clock */
@@ -22734,11 +22954,27 @@ void main(){
   /** How nocturnal a species is. `eco.time` is [crepuscular, midday, dusk] and across all 31
       mammals the midday figure is an almost perfect inverse of nocturnality — 0.9 for impala and
       zebra, 0.05 for caracal — so it is used directly, with an explicit `eco.night` winning
-      where a species wants to state it. */
+      where a species wants to state it.
+
+      THAT INVERSE WAS MEASURED ON MAMMALS AND IT DOES NOT HOLD FOR BIRDS, which is a rule
+      validated on one group and then applied silently to another. A bird's midday figure says
+      how much it dislikes the HEAT, not how much of the night it is awake: a spurfowl is loud at
+      first light, silent through the middle of the day and loud again at dusk, and then it flies
+      into a tree and does nothing at all until dawn. Read as nocturnality that came out at 0.60,
+      and both spurfowl, the kori bustard, the guineafowl and the ground hornbill were being put
+      into the trap's infrared frames — and having their DAYTIME activity docked in proportion by
+      `CT.activity` below. Found 2026-12-26, by a test asserting that the two birds added that day
+      were the first nocturnal ones in the game; they were not, and the other five were wrong.
+      Of 37 birds here exactly two are nocturnal and both say so, so for a bird that does not say,
+      the honest default is "it roosts" — a small floor for the one that shuffles or is flushed,
+      not an inverse of the midday heat. Any bird that really is awake in the dark must declare
+      `eco.night`; the comment at the top of src/21-data-birds.js says so too. */
+  CT.ROOSTING = 0.05;
   CT.nightOf = function (sp) {
     const e = sp.eco;
     if (!e) return 0;
     if (typeof e.night === 'number') return U.clamp(e.night, 0, 1);
+    if (sp.group === 'bird') return CT.ROOSTING;
     return U.clamp(1 - e.time[1], 0, 1);
   };
 
