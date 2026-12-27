@@ -284,8 +284,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   .hud-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
   .hud-tr { display: contents; }
   .scores { grid-area: 1 / 2; justify-self: end; pointer-events: auto; }
-  .hbtns { grid-area: 2 / 1 / 3 / 3; pointer-events: auto; flex-wrap: nowrap; }
-  .hbtns .hbtn { flex: 1 1 0; min-width: 0; }
+  /* Ten buttons will not fit across a phone on one line. Forcing them to (flex: 1 1 0, nowrap)
+     gave each one 29px of a label that needs 44-48, so nine of the ten read "Guid... Phot..."
+     -- measured clipped 9/10 at 375px, 7/10 at 414, 4/10 at 480, none at 600. Let the row wrap
+     instead and let each button start from its own text: two tidy rows of five, which is what
+     the same row already does unprompted at 900px. */
+  .hbtns { grid-area: 2 / 1 / 3 / 3; pointer-events: auto; flex-wrap: wrap; justify-content: flex-start; }
+  .hbtns .hbtn { flex: 1 1 auto; min-width: 0; }
   .hud-bottom { grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
   .hud-bc { grid-area: 1 / 1 / 2 / 3; } .hud-bl { grid-area: 2 / 1; } .hud-br { grid-area: 2 / 2; }
   .narrow-only { display: inline; } .wide-only { display: none; }
@@ -297,6 +302,14 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   .mapwrap canvas { min-width: 36rem; border: 0; }
   .ledger.wide { min-width: 31rem; }
   .photo { grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); }
+}
+/* Below about 560px the ten HUD buttons wrap to a second row, so the top of the screen is 176px
+   deep instead of 127 and the toast stack's own default lands squarely on that second row --
+   GUIDE PHOTO WALK DRONE HELI GO readable, VIEW MAP LOG MENU behind the welcome message.
+   Measured: two rows at 540 and below, one row from 560 up. Must sit AFTER the 760px block to
+   win, and must keep deferring to --toast-top so the guided card still gets out of the way. */
+@media (max-width: 559px) {
+  .toasts { top: var(--toast-top, max(11.6rem, calc(env(safe-area-inset-top, 0px) + 11.6rem))); }
 }
 @media (max-height: 520px) {
   .tbtn { height: 2.9rem; } .touch .pad.l { grid-template-columns: repeat(2, 3.2rem); } .touch .pad.r { grid-template-columns: repeat(3, 3.2rem); }
@@ -13418,13 +13431,14 @@ void main(){
     $('f-season').innerHTML = seg('season', [['dry', 'Dry winter'], ['wet', 'Wet summer']], c.season);
     $('f-slot').innerHTML = seg('slot', Object.keys(GM.SLOTS).map((k) => [k, GM.SLOTS[k].name]), c.slot);
     $('f-minutes').innerHTML = seg('minutes', [[8, '8 minutes'], [12, '12 minutes'], [20, '20 minutes']], c.minutes);
-    /* THE SOUND IS OFF UNTIL SOMEONE ASKS FOR IT, and until this row landed the only place that
-       said so was a Listen button inside the field guide, three screens in, behind picking a
-       species. A player who never went there drove a silent reserve and never learned that the
-       bush tells you where to look before you can see it -- which is a whole mechanic, tuned per
-       difficulty, that most players were never offered. The DEFAULT is unchanged: a page that
-       starts making noise by itself is rude, and the browser would refuse anyway. This only puts
-       the choice where the other choices are, and says what it is for. */
+    /* THE SOUND IS ON, and until this row landed the only place that said anything about it was
+       a Listen button inside the field guide, three screens in, behind picking a species. A
+       player who never went there drove a silent reserve and never learned that the bush tells
+       you where to look before you can see it -- a whole mechanic, tuned per difficulty, that
+       most players were never offered. The default was off for most of this game's life and
+       changed on 27 Dec 2026 (Joel's call; see `mute` in src/65-input.js, which also explains
+       why defaulting it on is not the same as a page making noise at you). This row is how a
+       player turns it back off, where the other choices are. */
     $('f-sound').innerHTML = seg('sound', [['off', 'Off'], ['on', 'On']], LD.settings.mute ? 'off' : 'on');
     const syncSetup = () => {
       const f = new FormData($('setup'));
@@ -26505,7 +26519,13 @@ void main(){
     setTimeout(() => {
       try { GM.startDrive(cfg, { noArrival: true }); } finally { if (load) load.hidden = true; }
       render();
-      if (LD.ui) LD.ui.toast('Showing you round. Four things, about five minutes — the card on the left says what is next.', 'good', 8);
+      /* "on the left" is only true while the card IS on the left. Below 760px it is a full-width
+         card at the top of the screen with this very toast sitting underneath it, so the one
+         sentence meant to point a newcomer at the card pointed them away from it. Same shape as
+         the keyboard wording further down: ask the screen rather than assume the desk. */
+      const narrow = window.matchMedia && window.matchMedia('(max-width: 760px)').matches;
+      if (LD.ui) LD.ui.toast('Showing you round. Four things, about five minutes — the card '
+        + (narrow ? 'above' : 'on the left') + ' says what is next.', 'good', 8);
       if (!S.timer) S.timer = setInterval(tick, POLL);
     }, 30);
     return true;
