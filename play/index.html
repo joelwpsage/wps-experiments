@@ -113,7 +113,9 @@ i.sci { font-style: italic; }
 @keyframes rain { to { background-position: -40px 220px; } }
 
 /* ---------- toasts ---------- */
-.toasts { position: absolute; left: 50%; top: max(4.6rem, calc(env(safe-area-inset-top, 0px) + 4.6rem)); transform: translateX(-50%); width: min(34rem, calc(100% - 32px)); display: flex; flex-direction: column; gap: .4rem; pointer-events: none; z-index: 5; }
+/* --toast-top is set by place() in src/98-tour.js, and only while the guided card is on screen
+   on a window too narrow to hold both side by side. Everywhere else the stack stays top-centre. */
+.toasts { position: absolute; left: 50%; top: var(--toast-top, max(4.6rem, calc(env(safe-area-inset-top, 0px) + 4.6rem))); transform: translateX(-50%); width: min(34rem, calc(100% - 32px)); display: flex; flex-direction: column; gap: .4rem; pointer-events: none; z-index: 5; }
 .toast { background: var(--sign); color: var(--sign-ink); border-left: 6px solid var(--sign-dim); padding: .55rem .8rem; border-radius: 2px; box-shadow: 0 4px 16px rgba(0,0,0,.4); font-size: .95rem; display: flex; gap: .6rem; align-items: flex-start; }
 .toast::before { font-family: var(--display); font-weight: 700; flex: none; width: 1.3rem; height: 1.3rem; border-radius: 50%; display: grid; place-items: center; font-size: .9rem; background: var(--sign-dim); color: var(--sign); content: "i"; margin-top: .05rem; }
 .toast.good { border-color: #8fd19a; } .toast.good::before { content: "\2713"; background: #8fd19a; }
@@ -287,7 +289,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   .hud-bottom { grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
   .hud-bc { grid-area: 1 / 1 / 2 / 3; } .hud-bl { grid-area: 2 / 1; } .hud-br { grid-area: 2 / 2; }
   .narrow-only { display: inline; } .wide-only { display: none; }
-  .toasts { top: max(8.4rem, calc(env(safe-area-inset-top, 0px) + 8.4rem)); }
+  /* --toast-top (src/98-tour.js) has to win here too, or the guided card stays buried on the
+     one screen size where it is buried worst. It cost a build to learn that: the var was set
+     correctly and this rule, later in the sheet, quietly took it back. */
+  .toasts { top: var(--toast-top, max(8.4rem, calc(env(safe-area-inset-top, 0px) + 8.4rem))); }
   .mapwrap { overflow: auto; max-height: 68vh; border: 1.5px solid var(--ink); border-radius: 2px; }
   .mapwrap canvas { min-width: 36rem; border: 0; }
   .ledger.wide { min-width: 31rem; }
@@ -13433,7 +13438,7 @@ void main(){
       const rb = $(wantSound ? 'sound-on' : 'sound-off');
       if (rb) rb.checked = true;
       $('n-sound').textContent = wantSound
-        ? 'Wind, insects by the hour, and the animals themselves. Something calling tells you where to look before you can see it, and an engine drowns it out — so switching off is worth doing.'
+        ? 'Wind, insects by the hour, and the animals themselves. Something calling tells you where to look before you can see it — and your own engine drowns it out, so it is worth stopping to listen.'
         : 'The reserve is silent. Turning the sound on gives you the bush itself, and an animal calling is often the first you know it is there.';
       if (reserve + season + slot !== UI.titleKey && GM.state === 'title') { UI.titleKey = reserve + season + slot; GM.cfg.reserve = reserve; LD.titleScene(season, slot); }
     };
@@ -14291,7 +14296,7 @@ void main(){
       // thing being taught could matter to a real person on a real walk.
       + (s.ending ? '<div class="held" style="border-left:4px solid #b5422e;padding:.7rem .9rem;margin:0 0 1rem"><h3 class="lab" style="margin:0 0 .35rem">' + esc(s.ending.title) + '</h3><p style="margin:0 0 .5rem">' + esc(s.ending.what) + '</p><p style="margin:0 0 .5rem"><strong>You should have:</strong> ' + esc(s.ending.should) + '</p>' + (s.ending.fact ? '<p class="fine" style="margin:0">' + esc(s.ending.fact) + '</p>' : '') + '</div>' : '')
       + '<div class="sum-top"><div><p class="kicker">' + (s.reason === 'time' ? 'The gates have closed' : s.ending ? esc(s.ending.title) : 'Drive ended') + ' · ' + esc(GM.DIFFS[c.difficulty].name) + ' · ' + esc(GM.MODES[c.mode].name) + ' · ' + esc(W.SEASONS[c.season].name) + ' · ' + esc(GM.SLOTS[c.slot].name.toLowerCase()) + ' · ' + esc(W.WEATHER[s.weather].name.toLowerCase()) + '</p>'
-      + '<h2 id="sum-h" class="sr-only">Drive summary</h2><div class="bigscore">' + s.total + '</div><div class="rank">' + esc(s.rank) + (s.newBest ? ' · new best' : '') + '</div>' + (s.rankHeld ? '<p class="held">Your score would earn a higher rank, but rank also depends on conduct. Drive more gently next time.</p>' : '') + '</div>'
+      + '<h2 id="sum-h" class="sr-only">Drive summary</h2><div class="bigscore">' + s.total + '</div><div class="rank">' + esc(s.rank) + (s.newBest ? ' · best on this setting' : '') + '</div>' + (s.rankHeld ? '<p class="held">Your score would earn a higher rank, but rank also depends on conduct. Drive more gently next time.</p>' : '') + '</div>'
       // A brief overspeed logs an incident at 0.8 s but only costs a point at 2 s, so penTotal can
       // be 0 while the Conduct section below lists incidents. Keyed on penTotal alone, this line
       // congratulated the player directly above their own charge sheet.
@@ -26300,7 +26305,12 @@ void main(){
   /* An action can end up with no key at all — the Controls screen strips a code from whoever
      held it before assigning — so never build "press —" into a sentence. src/65-input.js:99
      explains how a player reaches that state without doing anything deliberate. */
-  const press = (action, btn) => (IN.bound && IN.bound(action) ? 'press ' + IN.label(action) : 'use ' + btn);
+  /* A phone has no keys to press. The binding survives on a touch device -- `]` is still bound,
+     it simply cannot be reached -- so asking IN.bound() alone sends a phone player hunting for a
+     key that is not there while the button they want is on screen in front of them. Ask the
+     screen instead: if the touch pad is up, name the control. */
+  const touchUp = () => { const t = $('touch'); return !!(t && !t.hidden); };
+  const press = (action, btn) => (!touchUp() && IN.bound && IN.bound(action) ? 'press ' + IN.label(action) : 'use ' + btn);
 
   const HOLD = 6;        // seconds a finished step stays up, so the payoff line gets read
   const POLL = 500;      // ms
@@ -26335,7 +26345,7 @@ void main(){
     },
     {
       title: 'Set a camera trap',
-      how: () => 'Stop the vehicle, get out on foot (' + press('foot', 'the Walk button') + '), walk to somewhere an animal will pass — a trail, a drainage line, a waterhole — and ' + press('camtrap', 'the camera-trap key, which you can set in Controls') + ' to set one.',
+      how: () => 'Stop the vehicle, get out on foot (' + press('foot', 'the Walk button') + '), walk to somewhere an animal will pass — a trail, a drainage line, a waterhole — and ' + press('camtrap', 'the "Set a camera trap" button that appears once you are out') + ' to set one.',
       why: 'Three cameras, one night, and you choose where they go. That choice is the entire job.',
       done: () => traps() > TR.base,
       got: 'It is yours now, at those coordinates. Keep that in mind for the last step.',
@@ -26388,11 +26398,40 @@ void main(){
       if (b.height && b.top < floor) floor = b.top;
     }
     n.style.maxHeight = Math.max(110, Math.round(floor - h.top - y - 10)) + 'px';
+    yieldToasts(n);
+  }
+
+  /* The toast stack is centred on the window and 34rem wide; the card is 19rem down the left
+     edge. Below about 1180px those two bands cross, and the toasts are drawn over the card --
+     so the first thing the tour says is hidden behind the welcome message that tells you to
+     read it. Measured hidden area at the moment the tour starts: 1680/1440/1280 clear, 1180
+     312px^2, 1024 7,600, 893 9,860, 768 14,144, and on a 375px phone 56,880 -- the card almost
+     entirely buried, every time, because the two are the same width as the screen.
+     There is no room to put them side by side on a phone, so the toasts go BELOW the card
+     instead, and only where the bands really cross: a wide window keeps its toasts top-centre.
+     Clamped so a tall card can never push them off the bottom; past the clamp the card scrolls
+     and its heading, which is the part that matters, stays in the clear. */
+  function yieldToasts(card) {
+    const root = document.documentElement, ts = document.querySelector('.toasts');
+    if (!ts) return;
+    const c = card.getBoundingClientRect(), t = ts.getBoundingClientRect();
+    if (!c.height || t.left >= c.right) { root.style.removeProperty('--toast-top'); return; }
+    /* The stack hangs off #app, not off #hud, so `top` is measured from THAT box -- taking the
+       card's own anchor instead would be right only while the two happen to share an origin. */
+    const op = (ts.offsetParent || document.body).getBoundingClientRect();
+    const want = Math.round(c.bottom - op.top + 10);
+    /* Cap for the window, not for the touch pads. The first version stopped above the pads and
+       on a phone that put the stack at 190px -- inside the card's own 137-386 band, so it moved
+       and hid exactly as much as before, 56,940px^2, unchanged to the pixel. A toast is
+       pointer-events:none, so crossing the pads costs nothing; stopping short of the card's
+       bottom costs the whole fix. */
+    const cap = Math.round(window.innerHeight - op.top - 190);   // room for two toasts on screen
+    root.style.setProperty('--toast-top', Math.max(0, Math.min(want, cap)) + 'px');
   }
 
   function render() {
     const n = el(); if (!n) return;
-    if (!TR.on) { n.hidden = true; return; }
+    if (!TR.on) { n.hidden = true; document.documentElement.style.removeProperty('--toast-top'); return; }
     n.hidden = false;
     if (S.closing) {
       n.className = 'done';
