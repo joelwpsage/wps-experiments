@@ -2526,6 +2526,16 @@ void main(){
       geo: g, nParts: 9, kind: 'bird',
       rig: {
         neckPivot, neckLen: nl, legPivot, wingPivot, tailPivot, legLen: Lg.len, post: b.post * D, neckRest: nk.ang * D,
+        // `sh` is the mammal rig's shoulder height and the bird rig never had one, which read as
+        // harmless until you follow what reads it. `idleConsts` does Math.max(0.15, rig.sh), and
+        // Math.max(0.15, undefined) is NaN -- so every bird the game animates closely got a NaN
+        // breathing rate, NaN pose.y and pose.pitch, and NaN part matrices. Measured: 13 of 120
+        // drawn birds in one frame, every one of them a bird, none of them a mammal. It also made
+        // detailScale NaN at lines 114-115 and would do the same to 82-beanimal's gait clock.
+        // For a bird the equivalent height is the body above the ground, which the rig already
+        // computes as bodyY -- and src/50-wild.js:1163 had independently reached for exactly that
+        // fallback, which is the clue that this is the right value rather than a guess.
+        sh: Lg.len + BD * 0.36,
         bodyY: Lg.len + BD * 0.36, len: BL, top: Lg.len + BD + nl + hr * 2, span: Wg.span, feedReach: nl + hr * 2 + B.len,
         flightNeck: b.flightNeck === undefined ? 10 : b.flightNeck, flightLegs: b.flightLegs || 'tuck', tailRest: (T.ang === undefined ? -8 : T.ang) * D,
         refs: [[2, bx + B.len, by, 0], [2, 0, hr * 1.1 + (b.crestH || 0), 0], [0, x0 + BL, BD * 0.3, 0], [0, x0, 0, 0], [0, x0 + BL * 0.5, -BD * 0.5, 0],
@@ -13536,6 +13546,13 @@ void main(){
 
   /* ---------- spotting markers ---------- */
   const pips = { list: [], els: [], t: 0 }, _pq = [0, 0, 0], _pr = [0, 0, 0];
+  /** Where to hang a marker on an animal, or false if the frame did not draw it. */
+  function pointOf(m, out) {
+    if (!m || !m.mats || !m.v || !m.v.rig || !m.v.rig.refs[1]) return false;
+    LD.models.refPoint(m.v, m.mats, 1, out);
+    return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
+  }
+  UI.pointOf = pointOf;
   const markersOn = () => { const m = LD.settings.markers; return m === 'on' || (m !== 'off' && GM.cfg.difficulty !== 'expert'); };
   UI.markersOn = markersOn;
   function updateMarkers(dt) {
@@ -13552,7 +13569,13 @@ void main(){
         let m = null, bd = 1e9;
         for (const k of g.members) { if (!k.mats || !k.v) continue; const dd = (k.x - cam.x) * (k.x - cam.x) + (k.z - cam.z) * (k.z - cam.z); if (dd < bd) { bd = dd; m = k; } }
         if (!m) continue;
-        MD.refPoint(m.v, m.mats, 1, _pr);
+        // A NaN in an animal's part matrices reaches here as a NaN position, and every
+        // comparison against NaN is false -- so without this check it passes the on-screen and
+        // in-front tests below and leaves a pip hanging at a nonsense place. It was not
+        // hypothetical: the bird rig had no `sh`, which made pose.y and pose.pitch NaN for every
+        // closely-animated bird (13 of 120 in one frame, a hornbill at 58 m among them, well
+        // inside the 320 m filter above). Root cause fixed in src/15-models.js; this stays.
+        if (!pointOf(m, _pr)) continue;
         LD.M.project(G.vp, _pr[0], _pr[1], _pr[2], _pq);
         if (_pq[2] < 0.5 || Math.abs(_pq[0]) > 0.97 || Math.abs(_pq[1]) > 0.97) continue;
         if (W.blocked(cam.x, cam.y, cam.z, _pr[0], _pr[1], _pr[2])) continue;
@@ -13567,8 +13590,8 @@ void main(){
       const p = pips.list[i];
       if (!p) { if (el && !el.hidden) el.hidden = true; continue; }
       if (!el) { el = pips.els[i] = document.createElement('div'); el.className = 'pip'; host.appendChild(el); }
-      let ok = !!(p.m.mats && p.m.v);
-      if (ok) { MD.refPoint(p.m.v, p.m.mats, 1, _pr); LD.M.project(G.vp, _pr[0], _pr[1], _pr[2], _pq); ok = _pq[2] > 0.5; }
+      let ok = pointOf(p.m, _pr);
+      if (ok) { LD.M.project(G.vp, _pr[0], _pr[1], _pr[2], _pq); ok = _pq[2] > 0.5; }
       if (!ok) { el.hidden = true; continue; }
       el.hidden = false;
       el.style.transform = 'translate(' + ((_pq[0] + 1) / 2 * w).toFixed(1) + 'px,' + ((1 - _pq[1]) / 2 * h).toFixed(1) + 'px) rotate(-45deg)';
@@ -21902,12 +21925,18 @@ void main(){
   };
 
   const eyes = { list: [], els: [], t: 0 }, _ep = [0, 0, 0], _eq = [0, 0, 0];
-  /* An animal the frame did not draw still has its mats Float32Array -- all zeros -- and M.point
-     divides through it, so refPoint hands back NaN rather than a position. Every comparison
-     against NaN is false, so an unguarded NaN sails through "too far", "off screen" and "behind
-     the camera" alike and lands in the list as a pair of eyes that can never be drawn. Checking
-     the number is finite is the only gate that catches it. (The spotting pips in 80-ui.js have
-     the same latent hole; it is masked there by a 320 m group filter.) */
+  /* CORRECTED. This guard was first written against the wrong explanation -- "an undrawn animal
+     has all-zero mats and M.point divides through them" -- and that is simply not true: M.point
+     is a plain affine multiply with no division, and a zero matrix gives (0,0,0), which is
+     finite. The guard still caught something real, so the right move was to find out what.
+
+     It was the BIRD RIG. It had no `sh`, `idleConsts` does Math.max(0.15, rig.sh), and
+     Math.max(0.15, undefined) is NaN -- so every bird the game animated closely carried a NaN
+     breathing rate into pose.y and pose.pitch and on into its part matrices. Measured: 13 of 120
+     drawn birds in a single frame. Fixed at source in src/15-models.js; this stays as the guard
+     that found it, because the failure mode is the point -- EVERY comparison against NaN is
+     false, so an unguarded NaN sails through "too far", "off screen" and "behind the camera"
+     alike. Checking the number is finite is the only gate that catches it. */
   function headAt(m, out) {
     if (!m.mats || !m.v || !m.v.rig || !m.v.rig.refs[1]) return false;
     MD.refPoint(m.v, m.mats, 1, out);
