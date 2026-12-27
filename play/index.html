@@ -10201,7 +10201,17 @@ void main(){
   LD.store = store;
   const reduce = (function () { try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
   const coarse = (function () { try { return window.matchMedia && window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
-  const DEF = { throttleMode: 'hold', assist: 'assist', lookSens: 1, invertY: false, reducedMotion: reduce, steady: false, textScale: 1, contrast: false, touch: 'auto', hints: true, windowScale: 1, quality: coarse ? 'low' : 'medium', minimap: true, markers: 'auto', aimAssist: true, arrival: true, volume: 0.7, mute: true, coarse };
+  /* `mute: false` — the game ships with the sound ON. (Joel's call, 27 Dec 2026.)
+     It shipped silent for most of its life on the reasoning that a page making a noise at you
+     unasked is rude. The browser agrees and enforces it: nothing can sound until the player has
+     made a gesture, and the gesture here is clicking Start, so the reserve is still quiet until
+     somebody asks for a drive. What silence cost was the half of the game that is audible --
+     wind, insects by the hour, and an animal calling before you can see it, tuned per difficulty
+     and signed off by ear. Sipho's own line is "half of what is in here you will hear or smell
+     before you see it", and almost nobody ever found out he meant it literally.
+     A player who has deliberately muted keeps their silence: a stored setting wins over this
+     default on the line below, and only a browser that has never saved one takes the new value. */
+  const DEF = { throttleMode: 'hold', assist: 'assist', lookSens: 1, invertY: false, reducedMotion: reduce, steady: false, textScale: 1, contrast: false, touch: 'auto', hints: true, windowScale: 1, quality: coarse ? 'low' : 'medium', minimap: true, markers: 'auto', aimAssist: true, arrival: true, volume: 0.7, mute: false, coarse };
   LD.settings = Object.assign({}, DEF, store.get('settings', {}));
   LD.settings.coarse = coarse;
   LD.saveSettings = () => store.set('settings', LD.settings);
