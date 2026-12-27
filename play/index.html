@@ -98,6 +98,14 @@ i.sci { font-style: italic; }
 .pips { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .pip { position: absolute; left: 0; top: 0; width: 13px; height: 13px; margin: -22px 0 0 -6.5px; border-radius: 50% 50% 50% 0; border: 2px solid #fff; background: rgba(20,26,18,.35); box-shadow: 0 0 0 1.5px rgba(0,0,0,.55); will-change: transform; }
 .pip[data-clear="1"] { background: #ffd34d; }
+/* Eyeshine. A tapetum lucidum throws the lamp straight back at you, so this is drawn additively
+   (plus-lighter) over whatever is behind it rather than as a sticker on top -- a pair of eyes in
+   deep shadow should still read, which is the whole point of them. Size and opacity come from the
+   distance, set per element in src/91-spot.js. */
+.eye { position: absolute; left: 0; top: 0; width: 1px; height: 1px; will-change: transform, opacity; mix-blend-mode: plus-lighter; }
+.eye i { position: absolute; top: 50%; width: var(--s, 7px); height: var(--s, 7px); margin-top: calc(var(--s, 7px) / -2); border-radius: 50%; background: radial-gradient(circle, var(--c, #cfe) 0 28%, color-mix(in srgb, var(--c, #cfe) 55%, transparent) 46%, transparent 72%); }
+.eye i:first-child { left: calc(var(--gap, 5px) * -1); margin-left: calc(var(--s, 7px) / -2); }
+.eye i:last-child { left: var(--gap, 5px); margin-left: calc(var(--s, 7px) / -2); }
 .reticle { opacity: .55; } #view:focus ~ .reticle { opacity: 1; }
 .bino { --br0: var(--br, min(41vmin, 46vh)); position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--cx, 50%) var(--cy, 50%), transparent 0, transparent var(--br0), rgba(8,10,7,.93) calc(var(--br0) + 10px), #080a07 calc(var(--br0) + 60px)); }
 .bino .read { position: absolute; left: var(--cx, 50%); top: calc(var(--cy, 50%) + var(--br0) - 2.4rem); transform: translateX(-50%); font-family: var(--display); font-weight: 600; color: #f1edda; text-shadow: 0 1px 3px #000; letter-spacing: .08em; font-size: 1.05rem; }
@@ -419,6 +427,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 <div id="app" class="app" data-state="boot">
   <canvas id="view" tabindex="0" aria-label="View from the vehicle. Drag to look around; the buttons on screen and the keyboard do everything else."></canvas>
   <div id="pips" class="pips" aria-hidden="true"></div>
+  <div id="eyes" class="pips" aria-hidden="true"></div>
   <div id="rain" class="rain" hidden></div>
   <div id="bino" class="bino" hidden><div class="read" id="bino-read"></div></div>
   <div id="reticle" class="reticle" hidden></div>
@@ -1166,6 +1175,13 @@ uniform vec3 uTint;
 uniform float uShade;
 uniform float uWrap;
 uniform float uAO;       // how much of the sky a shadowed point loses (1 = none, as it was before)
+// THE SPOTLIGHT, for night drives. One cone, because a night drive has one lamp and a second
+// light would cost a uniform block and buy nothing. uSpotP is xyz = where the lamp is, w = how
+// far it throws (0 turns the whole term off, which is the daytime case and costs one compare).
+// uSpotD is xyz = where it points, w = the cosine of the cone's half-angle.
+uniform vec4 uSpotP;
+uniform vec4 uSpotD;
+uniform vec3 uSpotC;
 ${FS_COMMON}
 out vec4 o;
 vec4 tri(sampler2D t, vec3 p, vec3 n){
@@ -1239,6 +1255,21 @@ void main(){
   // lightbox: nothing ever got darker for being tucked under a canopy or a body. The sun shadow
   // is a decent stand-in for sky occlusion, because what blocks the one usually blocks the other.
   vec3 light = mix(uGndCol, uSkyCol, N.y*0.5 + 0.5) * mix(1.0, uAO, 1.0 - sh) + uSunCol * (dif * uShade * sh + 0.08 * (0.45 + 0.55*sh));
+  // The lamp. Inverse-square would be physically right and is wrong here: a real spotlight has a
+  // hard-edged usable pool and then nothing, and a 1/d^2 falloff makes the near ground blinding
+  // while the animal you are actually looking at stays dim. So it is a linear reach, squared, and
+  // the cone is softened over the outer 40% of its angle rather than cut.
+  // The 0.25 wrap on the lambert term matters more than it looks: without it the far side of an
+  // animal goes to pure black and a kudu reads as a flat cut-out, which is the one thing that
+  // would make this look like a game instead of a lamp.
+  if (uSpotP.w > 0.0) {
+    vec3 Lv = uSpotP.xyz - vW;
+    float dl = length(Lv);
+    vec3 Ld = Lv / max(dl, 1e-4);
+    float cone = smoothstep(uSpotD.w, mix(uSpotD.w, 1.0, 0.4), dot(-Ld, uSpotD.xyz));
+    float at = clamp(1.0 - dl / uSpotP.w, 0.0, 1.0); at *= at;
+    light += uSpotC * (cone * at * (clamp((dot(N, Ld) + 0.25) / 1.25, 0.0, 1.0) * 0.85 + 0.15));
+  }
   if (uMat.y > 0.0) light += uSunCol * vec3(1.0, 0.94, 0.55) * (clamp(-ndl, 0.0, 1.0) * uMat.y * sh);
   if (uMat.z > 0.0) { vec3 V = normalize(uCam - vW); float rim = 1.0 - clamp(dot(N, V), 0.0, 1.0); rim *= rim*rim; light += (uSkyCol*0.55 + uSunCol*(0.3*sh)) * (rim * uMat.z); }
   vec3 col = mix(alb*light, alb, uOpt.w);
@@ -1595,6 +1626,9 @@ void main(){
       if (u.uShadowM) gl.uniformMatrix4fv(u.uShadowM, false, G.shadow.sm);
       if (u.uShadowP) gl.uniform4fv(u.uShadowP, G.shadow.on ? G.shadow.p : NOSWAY);
       if (u.uShadowT) gl.uniform4fv(u.uShadowT, G.shadow.t);
+      if (u.uSpotP) gl.uniform4fv(u.uSpotP, e.spotP || NOSWAY);
+      if (u.uSpotD) gl.uniform4fv(u.uSpotD, e.spotD || NOSWAY);
+      if (u.uSpotC) gl.uniform3fv(u.uSpotC, e.spotC || WHITE3);
     }
     return prog;
   }
@@ -3815,10 +3849,13 @@ void main(){
   });
 
   /* ================================================================================
-     THE FOUR YOU WILL NOT SEE FROM THE VEHICLE
+     THE ONES YOU WILL NOT SEE FROM THE VEHICLE
 
-     Every animal above this line can, with luck and patience, be found on a drive. These four
-     cannot. They are out between about nine at night and four in the morning, the gates are shut
+     (This said FOUR until 26 December and there are five: the pangolin joined them later and the
+     heading was never updated. Counted from the data rather than from the prose, `ab: 0` holds
+     for porcupine, aardvark, pangolin, brown hyena and civet.)
+
+     Every animal above this line can, with luck and patience, be found on a drive. These cannot. They are out between about nine at night and four in the morning, the gates are shut
      by then, and a game-viewer with eight people on it is the last thing any of them will walk
      past. They are all common on Dinokeng -- aardvark burrows are everywhere once you know the
      shape of them, and porcupine quills turn up on every second road -- and until now the reserve
@@ -3827,9 +3864,18 @@ void main(){
 
      So they are here with `ab: 0`: src/50-wild.js weights every spawn by `eco.ab`, so a zero
      means the live reserve never places one and nothing anywhere has to know why. What a camera
-     sees instead is `eco.trap`, read only by src/93-camtrap.js. The one way to get these four on
+     sees instead is `eco.trap`, read only by src/93-camtrap.js. The one way to get these on
      your life list is to set a camera trap somewhere sensible and come back for it, which is
      exactly how a person meets them in life.
+
+     ⚠ THE NIGHT DRIVE (26 December) DOES NOT CHANGE THIS, deliberately. It would have been easy
+     to read "the gates are shut by then" as the only reason and open all five up the moment a
+     night slot existed, but that is not the only reason given above and the other one survives:
+     a game-viewer with eight people on it is still the last thing any of them will walk past.
+     So `GM.slotHours` ends the night drive at 21:30 rather than running on into the small hours,
+     and these five stay at `ab: 0`. If that is ever revisited it should be revisited on purpose,
+     by someone deciding that a civet on a road verge at nine at night is a thing that happens --
+     which it is -- and not as a side effect of a feature that wanted animals to put in it.
      ================================================================================ */
 
   /** The quills. There is no quill parameter on the rig, and there should not be one for a single
@@ -8089,21 +8135,50 @@ void main(){
   const emit = (type, g, extra) => { const e = { type, g }; if (extra) for (const k in extra) e[k] = extra[k]; WL.events.push(e); };
 
   /* ---------- time bands ---------- */
+  /* THE FOURTH BAND. `eco.time` is three numbers -- dawn, midday, dusk -- and for as long as the
+     game ended at the gates that was the whole day. A night drive needs a fourth, and widening
+     `eco.time` to four would have meant editing 79 species by hand and guessing a number for each.
+     It is not needed: every species already carries how nocturnal it is, as `eco.night` where it
+     is stated and the fallback below where it is not, because the camera trap has needed that
+     figure since it was built. So `bands` returns FOUR numbers, `eco.time` stays three wide, and
+     WL.expected adds the night term from the field that already exists.
+     Note what this does at dusk, which is the subtle half: past sunset the old `dusk` term
+     saturated at 1 and STAYED there, so 20:00 read as pure dusk and a 21:00 camera-trap hour read
+     the same as 16:00. Now `night` rises over the hour after sunset and takes `dusk` down with
+     it, which is the real shape of it -- the crepuscular hour genuinely ends, and what is out at
+     20:30 is out because it is nocturnal, not because the curve forgot to come back down. */
   WL.bands = function (hour, season, weather) {
     const S = W.SEASONS[season];
     let dawn = U.smooth(S.rise + 3.2, S.rise + 1.7, hour), dusk = U.smooth(S.set - 3.0, S.set - 1.5, hour);
-    let mid = Math.max(0, 1 - dawn - dusk);
+    const night = Math.max(U.smooth(S.set, S.set + 1.3, hour), U.smooth(S.rise, S.rise - 1.3, hour));
+    dusk *= 1 - night; dawn *= 1 - night;
+    let mid = Math.max(0, 1 - dawn - dusk - night);
     if (weather === 'overcast' || weather === 'rain' || weather === 'mist') { const k = 0.4 * mid; mid -= k; dawn += k; }
     if (season === 'dry') { const k = 0.2 * mid; mid -= k; dawn += k * 0.5; dusk += k * 0.5; }      // cool winter days: active longer
-    return [dawn, mid, dusk];
+    return [dawn, mid, dusk, night];
   };
   const mixBand = (arr, b) => arr[0] * b[0] + arr[1] * b[1] + arr[2] * b[2];
+  /** How much of the night a species is awake for, 0..1. The camera trap has owned this figure
+      since it was built; it lives here now because the live reserve needs it too, and CT.nightOf
+      delegates to it so there is still only one definition of it anywhere. */
+  WL.ROOSTING = 0.05;
+  WL.nightOf = function (sp) {
+    const e = sp && sp.eco;
+    if (!e) return 0;
+    if (typeof e.night === 'number') return U.clamp(e.night, 0, 1);
+    if (sp.group === 'bird') return WL.ROOSTING;
+    return U.clamp(1 - e.time[1], 0, 1);
+  };
 
   function pickBehaviour(sp, bands, opt) {
     const eco = sp.eco, table = ACT[eco.act];
     const keys = Object.keys(table);
     return rng.wpick(keys, (k) => {
-      let w = mixBand(table[k], bands);
+      // Behaviour tables are three wide and there is no honest fourth column to invent: what a
+      // leopard does at 21:00 is what it does at dusk, only more so. So night is folded into the
+      // dusk column rather than faked -- said out loud because a reader will otherwise assume
+      // night behaviour is modelled, and it is not.
+      let w = mixBand(table[k], [bands[0], bands[1], bands[2] + (bands[3] || 0)]);
       if (k === 'soar') w *= (eco.soar || 1) * (cfg.weather === 'rain' ? 0.1 : cfg.weather === 'overcast' ? 0.5 : cfg.weather === 'mist' ? 0.2 : 1);
       if (k === 'wallow' && eco.act !== 'hippo') w *= (eco.wallow || 0) * (cfg.season === 'wet' ? 1.3 : 0.8);
       if (k === 'drink') w *= (0.4 + eco.water) * (cfg.season === 'dry' ? 1.4 : 0.8);
@@ -8533,7 +8608,7 @@ void main(){
   };
   WL.expected = function (sp, bands) {
     const eco = sp.eco, si = cfg.season === 'dry' ? 0 : 1;
-    let n = eco.ab * eco.season[si] * mixBand(eco.time, bands);
+    let n = eco.ab * eco.season[si] * (mixBand(eco.time, bands) + WL.nightOf(sp) * (bands[3] || 0));
     if (eco.overcast && (cfg.weather === 'overcast' || cfg.weather === 'rain')) n *= eco.overcast;
     if (cfg.weather === 'rain' && sp.group === 'bird') n *= 0.75;
     return n;
@@ -9244,7 +9319,12 @@ void main(){
     out.vis = seen / n;
     out.head = headSeen > 0;
     out.haze = W.visAt(env, d);
-    out.light = env.light * (m.shade < 0.9 ? 0.88 : 1);
+    // The lamp. This is the line that makes a night drive possible at all: without it `light`
+    // sits at 0.25 after dark, the test below calls everything `dark`, and nothing in the reserve
+    // can ever be identified. See src/91-spot.js for why the cone is computed twice.
+    const lamp = LD.spot ? LD.spot.gainAt(cx, cy, cz) * LD.spot.GAIN : 0;
+    out.lamp = lamp;
+    out.light = U.clamp(env.light * (m.shade < 0.9 ? 0.88 : 1) + lamp, 0, 1);
     out.score = U.clamp(Math.pow(U.clamp(out.size / 0.07, 0, 1), 0.75) * (0.3 + 0.7 * out.vis) * (0.45 + 0.55 * out.haze) * (0.55 + 0.45 * out.light), 0, 1);
     const dfc = DIFF[cfg.difficulty] || DIFF.intermediate;
     if (out.size < dfc.size) out.why = 'far';
@@ -10346,16 +10426,34 @@ void main(){
     dawn: { name: 'Dawn drive', blurb: 'Gates open just after sunrise. Predators are still moving and birds are on their perches.' },
     midday: { name: 'Midday drive', blurb: 'Heat sends animals to shade and water. Vultures and eagles ride the thermals.' },
     afternoon: { name: 'Afternoon drive', blurb: 'Activity builds again towards sunset, when the gates close.' },
+    night: { name: 'Night drive', blurb: 'Out after dark with a spotlight. Nothing can be identified until you put the beam on it, and the animals are not the ones you met by day.' },
   };
   GM.slotHours = function (season, slot) {
     const S = W.SEASONS[season];
     if (slot === 'dawn') return [S.rise + 0.3, S.rise + 3.5];          // the sun is already up: golden light, but enough of it to see by
     if (slot === 'midday') return [10.75, 14.25];
+    // A night drive leaves as the light goes and runs about three hours. It deliberately stops
+    // short of the small hours: `src/20-data-mammals.js` keeps aardvark, porcupine, honey badger
+    // and brown hyena out of the live reserve because they are out "between about nine at night
+    // and four in the morning", and that reasoning is still sound -- so the drive ends before it
+    // would make a liar of it. The real reach of this slot is the dusk-into-dark window, which is
+    // when genet-hour begins and when every crepuscular animal in the game is at its peak.
+    // +0.55 rather than +0.2, measured: at sunset+0.2 the sun is only 2.6 degrees down, `env.light`
+    // is 0.362 and WL.clarity does NOT call it dark -- so the drive opened in late dusk, the lamp
+    // was not needed for the first stretch, and the whole premise of the slot was soft. At +0.55
+    // the sun is 7 degrees down, light is at its floor of 0.25, and it is night from the gate.
+    // The end is capped at 21:30 because src/20-data-mammals.js reasons about what is out "between
+    // about nine at night and four in the morning", and a drive that ran past that would be
+    // quietly contradicting a documented decision rather than revisiting it on purpose.
+    if (slot === 'night') return [S.set + 0.55, Math.min(S.set + 3.2, 21.5)];
     return [S.set - 3.5, S.set - 0.2];
   };
   GM.pickWeather = function (season, slot, r) {
-    const t = { dry: { dawn: [['clear', 45], ['haze', 30], ['mist', 25]], midday: [['clear', 50], ['haze', 45], ['overcast', 5]], afternoon: [['clear', 55], ['haze', 40], ['overcast', 5]] },
-      wet: { dawn: [['clear', 55], ['overcast', 25], ['mist', 10], ['rain', 10]], midday: [['clear', 55], ['overcast', 30], ['rain', 15]], afternoon: [['clear', 45], ['overcast', 30], ['rain', 25]] } }[season][slot];
+    // Every slot needs a row here or this function reads `undefined` and throws on the first
+    // drive of that kind. Night skews clear: dust settles once the ground stops convecting, and
+    // an overcast night is a night with nothing to see at all, which is not fun.
+    const t = { dry: { dawn: [['clear', 45], ['haze', 30], ['mist', 25]], midday: [['clear', 50], ['haze', 45], ['overcast', 5]], afternoon: [['clear', 55], ['haze', 40], ['overcast', 5]], night: [['clear', 72], ['haze', 20], ['overcast', 8]] },
+      wet: { dawn: [['clear', 55], ['overcast', 25], ['mist', 10], ['rain', 10]], midday: [['clear', 55], ['overcast', 30], ['rain', 15]], afternoon: [['clear', 45], ['overcast', 30], ['rain', 25]], night: [['clear', 62], ['overcast', 23], ['rain', 15]] } }[season][slot];
     let tot = 0; for (const e of t) tot += e[1];
     let x = r * tot; for (const e of t) { x -= e[1]; if (x <= 0) return e[0]; }
     return 'clear';
@@ -10397,6 +10495,7 @@ void main(){
     if (LD.guide) LD.guide.reset();
     if (LD.tracks) LD.tracks.reset();
     if (LD.danger) LD.danger.reset();
+    if (LD.spot) LD.spot.reset();
     // the lodge the player is staying at is built either way, because the drive leaves past it
     if (LD.arrival) LD.arrival.prepare();
     GM.state = 'drive'; GM.overlay = null;
@@ -10414,7 +10513,9 @@ void main(){
   GM.welcomeText = function () {
     const d = GM.drive, c = GM.cfg;
     return 'Welcome to ' + W.MAP.name + '. ' + W.WEATHER[d.weather].name + ', ' + GM.clock(d.hour)
-      + '. Keep to the road and under the limit on the speedo: 20 to 25 km/h is the best spotting speed, and animals bolt from fast vehicles.'
+      + (c.slot === 'night'
+        ? '. The lamp is already on. Sweep it slowly across the bush rather than down the road, and take it off an animal once everyone has had a look.'
+        : '. Keep to the road and under the limit on the speedo: 20 to 25 km/h is the best spotting speed, and animals bolt from fast vehicles.')
       + (c.difficulty === 'beginner' ? ' On Beginner the vehicle will not go faster than ' + GM.BEGINNER_MAX_KMH + ' km/h.' : '');
   };
   GM.envNow = function () {
@@ -10515,6 +10616,7 @@ void main(){
     }
     if (a === 'foot') { if (LD.arrival) LD.arrival.toggleFoot(); return; }
     if (a === 'crouch') { if (LD.arrival) LD.arrival.toggleCrouch(); return; }
+    if (a === 'spot') { if (LD.spot) LD.spot.toggle(); return; }
     if (a === 'drone') { if (LD.drone) LD.drone.toggle(); return; }
     if (a === 'boat') { if (LD.boat) LD.boat.toggle(); return; }
     if (a === 'underwater') { if (LD.underwater) LD.underwater.toggle(); return; }
@@ -10575,6 +10677,11 @@ void main(){
     if (LD.vet) LD.vet.update(dt);
     if (LD.roadevents) LD.roadevents.update(dt);
     V.updateCamera(dt, inp, LD.settings);
+    // The lamp hangs on `d.env` AFTER the camera has moved, not inside GM.envNow which runs before
+    // it. Beam and camera are the same thing here, so a frame of lag would show as the pool of
+    // light swinging behind the view on every pan -- and worse, the shader would be lighting last
+    // frame's cone while WL.clarity measured this one.
+    if (LD.spot) { LD.spot.apply(d.env); LD.spot.update(dt); }
     // after the camera (it adds the shake of something coming at you) and before WL.update, so a
     // group that has committed to a charge is already flagged when the wildlife code reads it
     if (LD.danger) LD.danger.update(dt);
@@ -13319,7 +13426,7 @@ void main(){
     $('mini').addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); GM.action('map'); } });
     $('sheet-close').addEventListener('click', () => GM.closeOverlay());
     $('sheet').addEventListener('keydown', trapFocus);
-    $('hud-prompt').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ph) { if (GM.state === 'drive' && !GM.overlay) LD.photo.handle(b.dataset.ph); } else if (b.dataset.dg) { LD.danger.handle(b.dataset.dg); } else if (b.dataset.trk) { LD.tracks.read(); } else if (b.dataset.arr) { if (b.dataset.arr === 'skip') LD.arrival.skip(false); else if (b.dataset.arr === 'in') LD.arrival.mount(false); else if (b.dataset.arr === 'crouch') LD.arrival.toggleCrouch(); else LD.arrival.handle(); } else if (b.dataset.vet) GM.action('special'); else GM.action('identify'); });
+    $('hud-prompt').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ph) { if (GM.state === 'drive' && !GM.overlay) LD.photo.handle(b.dataset.ph); } else if (b.dataset.dg) { LD.danger.handle(b.dataset.dg); } else if (b.dataset.trk) { LD.tracks.read(); } else if (b.dataset.arr) { if (b.dataset.arr === 'skip') LD.arrival.skip(false); else if (b.dataset.arr === 'in') LD.arrival.mount(false); else if (b.dataset.arr === 'crouch') LD.arrival.toggleCrouch(); else LD.arrival.handle(); } else if (b.dataset.spot) { GM.action('spot'); } else if (b.dataset.vet) GM.action('special'); else GM.action('identify'); });
     // on-screen controls
     for (const b of $('touch').querySelectorAll('[data-hold]')) {
       const a = b.dataset.hold;
@@ -13538,6 +13645,7 @@ void main(){
     if (!GM.overlay && LD.tracks) { const tb = LD.tracks.promptHtml(); if (tb) p = tb + p; }
     if (!GM.overlay && LD.danger) { const gb = LD.danger.promptHtml(); if (gb) p = gb + p; }
     if (!GM.overlay && !LD.photo.on && LD.lodge) { const lb = LD.lodge.promptHtml(); if (lb) p = lb + p; }
+    if (!GM.overlay && !LD.photo.on && LD.spot) { const sb = LD.spot.promptHtml(); if (sb) p = sb + p; }
     if (!GM.overlay && !LD.photo.on && LD.guide && !(LD.vet.promptHtml && LD.vet.promptHtml()) && !(LD.lodge && LD.lodge.promptHtml())) { const gb = LD.guide.promptHtml(); if (gb) p = gb + p; }
     if (UI.hudKey.prompt !== p) { UI.hudKey.prompt = p; $('hud-prompt').innerHTML = p; if (on === '1' && UI.hudKey.on !== '1') UI.announce(touchy ? 'Clear view. Tap Identify.' : 'Clear view. Press ' + IN.label('identify') + ' to identify.'); }
     if (UI.hudKey.on !== on) { UI.hudKey.on = on; $('reticle').dataset.on = on; }
@@ -21606,6 +21714,294 @@ void main(){
   const go = () => { if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {}); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();
+/* ==== src/91-spot.js — the spotlight, and what a night drive actually is ====
+
+   A night drive is not a day drive with the brightness turned down. It is a different activity
+   with a different skill, and the whole of it comes out of one fact: at night you cannot see an
+   animal until you put a light on it.
+
+   The game already had the physics for that and nobody had noticed. `W.envAt` takes the sun
+   below the horizon properly — `el` goes negative at 13 degrees an hour past sunset and every
+   colour ramp in there has a stop at -10 — so the world renders as a dim blue-grey night without
+   a line of new code. And `env.light` bottoms out at 0.25, while `WL.clarity` calls anything
+   under 0.3 `dark`. So before this file existed, a night drive was already perfectly playable
+   except that NOTHING COULD EVER BE IDENTIFIED. The lamp is not decoration on top of a night
+   drive; it is the thing that makes one possible.
+
+   WHAT A LAMP IS, HERE
+   The beam is a cone from the camera — from the player's eye, not from the bonnet. That is
+   deliberate and it is not laziness about where to mount it: a handheld lamp held beside the eye
+   is why eyeshine works at all, and a lamp on the bullbar would throw its pool of light where you
+   are not looking. You aim it by looking, which is what a tracker on the front seat does.
+
+   THE ONE DUPLICATION IN HERE, SAID OUT LOUD
+   The cone is evaluated twice: once per pixel in `FS_LIT` (so you SEE the pool of light) and once
+   per animal in `gainAt` (so `WL.clarity` agrees with what you see). Two implementations of one
+   idea is how they drift apart, so the numbers that define the cone — RANGE, COS, EDGE — live
+   here only, and the shader receives them as uniforms. What is duplicated is the formula, not the
+   constants, and `tests/play/night.js` checks the two against each other at the places where a
+   disagreement would matter: dead centre, just inside the edge, just outside it, and past the end.
+
+   WHAT IS NOT MODELLED, so nobody goes looking for it
+   - Eyeshine answers from much further than the beam can usefully light (180 m against 65 m),
+     which is the real asymmetry of a night drive: you find eyes long before you can tell what
+     they belong to, and then you drive closer. Not everything shines -- see SHINE below.
+   - No red filter. Serious operators use one on nocturnal animals; the conduct rule below is the
+     crude version of the same courtesy.
+   - Behaviour at night is the dusk behaviour table. See the note in `src/50-wild.js`.
+   ================================================================================ */
+(function () {
+  const LD = window.LD, U = LD.U, V = LD.veh, GM = LD.game, WL = LD.wild, IN = LD.input, W = LD.world, MD = LD.models;
+  const SP = LD.spot = {};
+
+  SP.RANGE = 95;                       // metres the beam usefully reaches
+  SP.HALF = 13 * U.DEG;                // cone half-angle
+  SP.COS = Math.cos(SP.HALF);
+  SP.EDGE = 0.4;                       // the outer share of the cone that is softened, not cut
+  SP.COL = [1.0, 0.96, 0.84];          // a real spotlight is warm white, not daylight
+  SP.GAIN = 0.95;                      // how much `light` a fully-lit animal is handed
+
+  /** A night drive is the slot this exists for, but the test is the LIGHT, not the slot: a late
+      afternoon drive that runs past sunset gets the lamp too, and that is correct. */
+  SP.available = function () {
+    const d = GM.drive;
+    if (!d) return false;
+    if (GM.cfg && GM.cfg.slot === 'night') return true;
+    return d.env ? d.env.light <= 0.34 : false;
+  };
+
+  SP.on = false;
+  SP.heldOn = null;                    // the group the beam has been sitting on, and for how long
+  SP.heldT = 0;
+
+  SP.reset = function () { SP.on = GM.cfg && GM.cfg.slot === 'night'; SP.heldOn = null; SP.heldT = 0; };
+
+  SP.toggle = function () {
+    if (!SP.available()) { LD.ui.toast('The spotlight is for after dark.', 'info', 2.5); return false; }
+    SP.on = !SP.on;
+    if (!SP.on) { SP.heldOn = null; SP.heldT = 0; }
+    LD.ui.toast(SP.on ? 'Spotlight on.' : 'Spotlight off.', 'info', 1.8);
+    return true;
+  };
+
+  /** Where the lamp is and where it points. One place, so the shader and gainAt cannot disagree
+      about the geometry even if they disagree about the falloff. */
+  const _p = [0, 0, 0], _d = [0, 0, 0];
+  SP.pose = function () {
+    const c = V.cam;
+    const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), sp = Math.sin(c.pitch), cp = Math.cos(c.pitch);
+    _p[0] = c.x; _p[1] = c.y; _p[2] = c.z;
+    _d[0] = sy * cp; _d[1] = sp; _d[2] = -cy * cp;
+    return { p: _p, d: _d };
+  };
+
+  /** 0..1: how much of the lamp reaches a world point. The shader's twin is in FS_LIT. */
+  SP.gainAt = function (x, y, z) {
+    if (!SP.on || !SP.available()) return 0;
+    const q = SP.pose();
+    const vx = x - q.p[0], vy = y - q.p[1], vz = z - q.p[2];
+    const dl = Math.hypot(vx, vy, vz);
+    if (dl > SP.RANGE || dl < 1e-4) return 0;
+    const dot = (vx * q.d[0] + vy * q.d[1] + vz * q.d[2]) / dl;
+    const inner = U.lerp(SP.COS, 1, SP.EDGE);
+    const cone = U.smooth(SP.COS, inner, dot);
+    if (cone <= 0) return 0;
+    let at = 1 - dl / SP.RANGE; at *= at;
+    return cone * at;
+  };
+
+  /** Hang the lamp on the env object the renderer uploads. Called once a frame from GM.step. */
+  SP.apply = function (env) {
+    if (!env) return env;
+    if (!SP.on || !SP.available()) { env.spotP = null; env.spotD = null; env.spotC = null; return env; }
+    const q = SP.pose();
+    env.spotP = [q.p[0], q.p[1], q.p[2], SP.RANGE];
+    env.spotD = [q.d[0], q.d[1], q.d[2], SP.COS];
+    env.spotC = SP.COL;
+    return env;
+  };
+
+  /* ---------- conduct ----------
+     Holding a lamp on an animal is the night-drive equivalent of crowding it, and the rule guides
+     use is simple: find it, let everyone look, take the light off it. Thirty seconds of beam on
+     one animal is already more than it should get. Nocturnal animals have eyes built for the dark
+     and a lamp is genuinely painful to them, which is why `sensitive` species cost double here —
+     the same flag the drone already pays attention to. */
+  SP.HOLD_WARN = 20;
+  SP.HOLD_PEN = 30;
+
+  SP.update = function (dt) {
+    SP.updateEyes(dt);
+    if (!SP.on || !SP.available() || !GM.drive) { SP.heldOn = null; SP.heldT = 0; return; }
+    const t = GM.drive.target, g = t && WL.groupOf(t);
+    if (!g) { SP.heldOn = null; SP.heldT = 0; return; }
+    if (g !== SP.heldOn) { SP.heldOn = g; SP.heldT = 0; SP.warned = false; return; }
+    const lit = SP.gainAt(t.x, (t.y || 0) + 0.6, t.z);
+    if (lit <= 0.05) { SP.heldT = Math.max(0, SP.heldT - dt * 2); return; }
+    SP.heldT += dt;
+    if (!SP.warned && SP.heldT >= SP.HOLD_WARN) {
+      SP.warned = true;
+      LD.ui.toast('Take the light off it soon — a lamp held on an animal is as bad as crowding it.', 'warn', 4.5);
+    }
+    if (SP.heldT >= SP.HOLD_PEN) {
+      SP.heldT = 0; SP.warned = false;
+      const d = GM.drive;
+      const k = (g.sp.eco && g.sp.eco.sensitive) ? 2 : 1;
+      d.penCount.disturbance++;
+      const p = Math.round(12 * k);
+      GM.penalise('disturbance', p);
+      GM.incident('disturbance', (g.logged ? g.sp.name : 'An animal') + ' held in the spotlight');
+      LD.ui.toast('Held in the beam too long. −' + p + '. Move the light off it.', 'bad', 4.5);
+      if (LD.guide) LD.guide.onConduct('disturbance');
+    }
+  };
+
+
+  /* ---------- eyeshine ----------
+     A tapetum lucidum is a mirror behind the retina, and it throws a lamp held beside your eye
+     straight back at you. That is the whole reason this works and the reason the beam comes from
+     the camera: a lamp on the bullbar would light the animal without ever returning its eyes.
+
+     NOT EVERYTHING SHINES, and that is a fact worth having in the game rather than a simplifi-
+     cation to apologise for. Elephants, rhino and primates have no tapetum at all -- a vervet's
+     eyes give back a dull red from the retina itself and an elephant's give nothing -- so a big
+     shape in the dark with no eyes in it is already telling you something. Colour is broad-strokes
+     field knowledge, not measurement: cats and genets white-blue, dogs and hyenas green-white,
+     antelope yellow-orange and weaker, nightjars a startling ruby, owls orange, crocodile red.
+
+     Drawn as DOM elements over the canvas, the same way `#pips` already does it in 80-ui.js --
+     project a head reference point with LD.M.project and position a div. A GL billboard pass would
+     be better and is not worth a new program for two dots.                                      */
+  SP.EYE_RANGE = 180;                  // eyes answer from far beyond what the beam can identify
+  SP.EYE_HALF = 22 * U.DEG;            // and from a little outside the bright cone
+  const SHINE = {
+    cat: ['#bfe8ff', 1.00], dog: ['#cdf3cc', 0.95], antelope: ['#ffdf8c', 0.72],
+    pig: ['#ffe0a0', 0.70], hare: ['#ffb08c', 0.85], nightbird: ['#ff6a52', 1.00],
+    owl: ['#ff9a4d', 0.95], croc: ['#ff5a40', 1.00], bird: ['#ffd9b0', 0.45],
+  };
+  const BY_FAMILY = {
+    Felidae: 'cat', Viverridae: 'cat', Herpestidae: 'cat', Nandiniidae: 'cat',
+    Canidae: 'dog', Hyaenidae: 'dog', Mustelidae: 'dog',
+    Bovidae: 'antelope', Giraffidae: 'antelope', Tragulidae: 'antelope',
+    Suidae: 'pig', Hippopotamidae: 'pig', Equidae: 'antelope',
+    Leporidae: 'hare', Pedetidae: 'hare', Hystricidae: 'hare',
+    Caprimulgidae: 'nightbird', Strigidae: 'owl', Crocodylidae: 'croc',
+  };
+  // No tapetum lucidum at all: these eyes give nothing back, and a big shape in the dark with no
+  // eyes in it is already telling you what it is not. (Bushbabies are the opposite extreme -- an
+  // enormous bright tapetum -- but there is no galago in the game, so there is nothing to list.)
+  const NO_SHINE = { Elephantidae: 1, Rhinocerotidae: 1, Cercopithecidae: 1, Hominidae: 1 };
+  SP.shineOf = function (sp) {
+    if (!sp) return null;
+    if (NO_SHINE[sp.family]) return null;
+    const k = BY_FAMILY[sp.family];
+    if (k) return SHINE[k];
+    if (sp.group === 'bird') return SHINE.bird;
+    if (sp.group === 'reptile') return null;          // only the crocodile, handled above
+    return SHINE.antelope;                             // any mammal we have not named
+  };
+
+  const eyes = { list: [], els: [], t: 0 }, _ep = [0, 0, 0], _eq = [0, 0, 0];
+  /* An animal the frame did not draw still has its mats Float32Array -- all zeros -- and M.point
+     divides through it, so refPoint hands back NaN rather than a position. Every comparison
+     against NaN is false, so an unguarded NaN sails through "too far", "off screen" and "behind
+     the camera" alike and lands in the list as a pair of eyes that can never be drawn. Checking
+     the number is finite is the only gate that catches it. (The spotting pips in 80-ui.js have
+     the same latent hole; it is masked there by a 320 m group filter.) */
+  function headAt(m, out) {
+    if (!m.mats || !m.v || !m.v.rig || !m.v.rig.refs[1]) return false;
+    MD.refPoint(m.v, m.mats, 1, out);
+    return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
+  }
+
+  SP.updateEyes = function (dt) {
+    const host = document.getElementById('eyes');
+    if (!host) return;
+    const cam = V.cam, G = LD.gfx;
+    const show = GM.state === 'drive' && !GM.overlay && SP.on && SP.available() && cam && !LD.photo.on;
+    eyes.t -= dt;
+    if (!show) eyes.list.length = 0;
+    else if (eyes.t <= 0) {
+      eyes.t = 0.25; eyes.list.length = 0;
+      const q = SP.pose(), cosWide = Math.cos(SP.EYE_HALF);
+      for (const g of WL.groups) {
+        if (!g.active || !g.sp) continue;
+        const shine = SP.shineOf(g.sp);
+        if (!shine) continue;
+        // One pair per group -- a herd of forty is a smear -- and it must be the NEAREST member,
+        // which is the one 80-ui.js hangs the spotting pip on. Taking the first that qualifies
+        // instead puts the eyes on a different animal from the pip, and the pair reads as
+        // floating beside the herd rather than belonging to anything in it.
+        let pick = null, pd = 1e9;
+        for (const m of g.members) {
+          const vx = m.x - q.p[0], vz = m.z - q.p[2];
+          const dl = Math.hypot(vx, vz);
+          if (dl > SP.EYE_RANGE || dl < 3 || dl >= pd) continue;
+          if (!headAt(m, _ep)) continue;
+          const ax = _ep[0] - q.p[0], ay = _ep[1] - q.p[1], az = _ep[2] - q.p[2];
+          const al = Math.hypot(ax, ay, az) || 1;
+          if ((ax * q.d[0] + ay * q.d[1] + az * q.d[2]) / al < cosWide) continue;
+          if (W.blocked(q.p[0], q.p[1], q.p[2], _ep[0], _ep[1], _ep[2])) continue;
+          LD.M.project(G.vp, _ep[0], _ep[1], _ep[2], _eq);
+          if (_eq[2] < 0.5 || Math.abs(_eq[0]) > 1 || Math.abs(_eq[1]) > 1) continue;
+          pick = m; pd = dl;
+        }
+        if (pick) eyes.list.push({ m: pick, shine, d: pd });
+      }
+      eyes.list.sort((a, b) => a.d - b.d);
+      if (eyes.list.length > 14) eyes.list.length = 14;
+    }
+    const w = host.clientWidth, h = host.clientHeight;
+    for (let i = 0; i < Math.max(eyes.list.length, eyes.els.length); i++) {
+      let el = eyes.els[i];
+      const e = eyes.list[i];
+      if (!e) { if (el && !el.hidden) el.hidden = true; continue; }
+      if (!el) { el = eyes.els[i] = document.createElement('div'); el.className = 'eye'; el.innerHTML = '<i></i><i></i>'; host.appendChild(el); }
+      let okd = headAt(e.m, _ep);
+      if (okd) { LD.M.project(G.vp, _ep[0], _ep[1], _ep[2], _eq); okd = _eq[2] > 0.5 && Math.abs(_eq[0]) <= 1.05 && Math.abs(_eq[1]) <= 1.05; }
+      if (!okd) { el.hidden = true; continue; }
+      // the lamp has to actually be on them, and it falls off with distance like any reflection
+      const lit = SP.gainAt(_ep[0], _ep[1], _ep[2]);
+      const wide = Math.max(lit, 0.12 * Math.max(0, 1 - e.d / SP.EYE_RANGE));   // the spill, outside the bright cone
+      const a = U.clamp(wide * e.shine[1] * 2.2, 0, 1);
+      if (a < 0.04) { el.hidden = true; continue; }
+      el.hidden = false;
+      // apparent separation of the eyes, which is how you tell a genet from a buffalo at 100 m
+      const span = (e.m.v.rig && e.m.v.rig.sh ? e.m.v.rig.sh : 0.6);
+      const px = U.clamp(h * 0.52 * (span * 0.42) / Math.max(6, e.d) / Math.tan(cam.fov / 2), 1.2, 26);
+      el.style.setProperty('--s', (px * 0.95).toFixed(1) + 'px');
+      el.style.setProperty('--gap', px.toFixed(1) + 'px');
+      el.style.setProperty('--c', e.shine[0]);
+      el.style.opacity = a.toFixed(3);
+      el.style.transform = 'translate(' + ((_eq[0] + 1) / 2 * w).toFixed(1) + 'px,' + ((1 - _eq[1]) / 2 * h).toFixed(1) + 'px)';
+    }
+  };
+  SP.eyes = eyes;
+
+  SP.promptHtml = function () {
+    if (!SP.available()) return '';
+    const touchy = LD.settings.coarse && IN.lastDevice !== 'keys';
+    // The label is the ACTION, not the state -- every other board button here reads that way.
+    const act = SP.on ? 'Lamp off' : 'Lamp on';
+    return '<button type="button" class="board" id="b-spot" data-spot="1">' + act + (touchy ? '' : ' <span class="q">' + IN.label('spot') + '</span>') + '</button>';
+  };
+
+  /* ---------- the key ----------
+     Every letter and every digit in this game was bound before this feature existed, and the
+     punctuation is nearly gone too: `]` is the camera trap, `[` the helicopter, `.` the screen
+     grab, `,` the gallery, `\` mute. So this takes Semicolon, and takes it the way the camera
+     trap takes its key — only if it is actually free — because the alternative is two features
+     firing on one press, in two files, with nothing in either diff able to show it. */
+  SP.chooseKey = function () {
+    const taken = {};
+    for (const a of Object.keys(IN.DEFAULT_KEYS)) for (const k of IN.DEFAULT_KEYS[a]) if (k) taken[k] = a;
+    for (const want of ['Semicolon', 'Quote', 'Slash']) if (!taken[want]) return want;
+    return '';
+  };
+  IN.ACTIONS.push({ id: 'spot', label: 'Spotlight on / off' });
+  IN.DEFAULT_KEYS.spot = [SP.chooseKey(), ''];
+  if (IN.keys && !IN.keys.spot) IN.keys.spot = IN.DEFAULT_KEYS.spot.slice();
+})();
 /* ==== src/92-heli.js — the reserve's helicopter: the flight, what height costs you, and the aerial count ====
 
    The third way of moving through the reserve, after the game viewer and the boat, and the one
@@ -22969,14 +23365,12 @@ void main(){
       the honest default is "it roosts" — a small floor for the one that shuffles or is flushed,
       not an inverse of the midday heat. Any bird that really is awake in the dark must declare
       `eco.night`; the comment at the top of src/21-data-birds.js says so too. */
-  CT.ROOSTING = 0.05;
-  CT.nightOf = function (sp) {
-    const e = sp.eco;
-    if (!e) return 0;
-    if (typeof e.night === 'number') return U.clamp(e.night, 0, 1);
-    if (sp.group === 'bird') return CT.ROOSTING;
-    return U.clamp(1 - e.time[1], 0, 1);
-  };
+  // MOVED to LD.wild.nightOf on 26 December, because the night DRIVE needs the same figure and
+  // two copies of a number like this is exactly how they drift apart. Delegated rather than
+  // deleted: this name is what the camera-trap suite and the rest of this file ask for, and the
+  // docstring above it still describes what the figure means and why birds are a special case.
+  CT.ROOSTING = LD.wild.ROOSTING;
+  CT.nightOf = function (sp) { return LD.wild.nightOf(sp); };
 
   /** Activity weight at a given hour. Unlike WL.bands this has to be right at 02:00, because
       that is the hour the trap exists for. */
