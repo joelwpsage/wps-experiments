@@ -205,6 +205,11 @@ legend, .lab { font-family: var(--display); font-weight: 600; letter-spacing: .1
 .ledger td, .ledger th { padding: .28rem .2rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
 .ledger td:last-child, .ledger th:last-child { text-align: right; white-space: nowrap; font-family: var(--display); font-weight: 600; font-size: 1.05rem; }
 .ledger tr.sum td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 600; }
+/* the ranked drives. `tr.now` marks the drive just finished, so a player opening the panel
+   straight off a drive can find their own row without reading the dates. */
+.ledger.runs td:first-child { width: 1.6rem; color: var(--ink-2); font-family: var(--display); font-weight: 600; }
+.ledger.runs tr.now td { background: var(--paper-2); }
+.ledger.runs tr.now td:first-child { color: var(--accent); }
 .pos { color: var(--good); } .neg { color: var(--bad); }
 .dv { border: 1.5px solid var(--line); border-radius: 3px; padding: .5rem .65rem; }
 .dv h4 { font-family: var(--display); font-weight: 600; font-size: 1.05rem; display: flex; gap: .5rem; justify-content: space-between; align-items: baseline; }
@@ -319,7 +324,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .ph-meter small { font-family: var(--body); font-size: .62rem; color: var(--sign-dim); line-height: 1; }
 .ph-meter i { position: absolute; top: -2px; width: 3px; height: 12px; margin-left: -1.5px; background: #7fd18a; }
 .ph-meter i[data-bad="1"] { background: #ff8a7a; }
-.ph-shoot { padding: 0 .9rem; background: #0b7c8f !important; color: #fff !important; min-height: 2.6rem !important; }
+.ph-shoot { padding: 0 .9rem; background: #0b7c8f !important; color: #fff !important; min-height: 2.75rem !important; }
 .ph-fig { margin: 0 0 .6rem; }
 .ph-fig img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 3px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
 .ph-fig figcaption { font-size: .8rem; color: var(--ink-2); margin-top: .3rem; }
@@ -493,6 +498,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
         <fieldset><legend>Season</legend><div class="seg" id="f-season"></div><p class="note" id="n-season"></p></fieldset>
         <fieldset><legend>Time of day</legend><div class="seg" id="f-slot"></div><p class="note" id="n-slot"></p></fieldset>
         <fieldset><legend>Conditions</legend><div class="seg" id="f-weather"></div></fieldset>
+        <fieldset><legend>Sound</legend><div class="seg" id="f-sound"></div><p class="note" id="n-sound"></p></fieldset>
         <fieldset><legend>Drive length</legend><div class="seg" id="f-minutes"></div></fieldset>
         <div class="row full actions"><button class="btn primary" type="submit" id="b-start">Start the drive</button></div>
         <div class="row full">
@@ -10589,6 +10595,9 @@ void main(){
       if (LD.ui.applySettings) LD.ui.applySettings();
       const box = document.getElementById('s-mute');
       if (box) box.checked = LD.settings.mute;
+      // and the Sound row on the setup form, which is the same setting wearing a third face
+      const radio = document.getElementById(LD.settings.mute ? 'sound-off' : 'sound-on');
+      if (radio) radio.checked = true;
       LD.ui.toast(LD.settings.mute ? 'Sound off.' : 'Sound on.', 'info', 3);
       return;
     }
@@ -13394,6 +13403,14 @@ void main(){
     $('f-season').innerHTML = seg('season', [['dry', 'Dry winter'], ['wet', 'Wet summer']], c.season);
     $('f-slot').innerHTML = seg('slot', Object.keys(GM.SLOTS).map((k) => [k, GM.SLOTS[k].name]), c.slot);
     $('f-minutes').innerHTML = seg('minutes', [[8, '8 minutes'], [12, '12 minutes'], [20, '20 minutes']], c.minutes);
+    /* THE SOUND IS OFF UNTIL SOMEONE ASKS FOR IT, and until this row landed the only place that
+       said so was a Listen button inside the field guide, three screens in, behind picking a
+       species. A player who never went there drove a silent reserve and never learned that the
+       bush tells you where to look before you can see it -- which is a whole mechanic, tuned per
+       difficulty, that most players were never offered. The DEFAULT is unchanged: a page that
+       starts making noise by itself is rude, and the browser would refuse anyway. This only puts
+       the choice where the other choices are, and says what it is for. */
+    $('f-sound').innerHTML = seg('sound', [['off', 'Off'], ['on', 'On']], LD.settings.mute ? 'off' : 'on');
     const syncSetup = () => {
       const f = new FormData($('setup'));
       const season = f.get('season') || c.season, slot = f.get('slot') || c.slot, reserve = f.get('reserve') || c.reserve;
@@ -13406,11 +13423,33 @@ void main(){
       $('n-mode').textContent = GM.MODES[f.get('mode') || c.mode].blurb;
       $('n-season').textContent = SEASON_NOTE[season];
       $('n-slot').textContent = GM.SLOTS[slot].blurb;
+      /* ONE WAY ONLY, setting -> form. The first version of this read the radio here and wrote
+         LD.settings.mute from it, which made the form the source of truth on EVERY sync -- and
+         syncSetup runs on every change to any control on it. Measured: turn the sound on with
+         the Silence checkbox under Settings (which does not touch this radio), then change the
+         season, and the sound went silently back off. The radio is written from the setting
+         below; the setting is written only by the listener on the row itself. */
+      const wantSound = !LD.settings.mute;
+      const rb = $(wantSound ? 'sound-on' : 'sound-off');
+      if (rb) rb.checked = true;
+      $('n-sound').textContent = wantSound
+        ? 'Wind, insects by the hour, and the animals themselves. Something calling tells you where to look before you can see it, and an engine drowns it out — so switching off is worth doing.'
+        : 'The reserve is silent. Turning the sound on gives you the bush itself, and an animal calling is often the first you know it is there.';
       if (reserve + season + slot !== UI.titleKey && GM.state === 'title') { UI.titleKey = reserve + season + slot; GM.cfg.reserve = reserve; LD.titleScene(season, slot); }
     };
     UI.titleKey = c.reserve + c.season + c.slot;
     $('f-weather').innerHTML = seg('weather', WX, c.weather);
     syncSetup();
+    // the one place the sound row WRITES. It fires before the form-level listener below, because
+    // the event bubbles through this element first, so syncSetup then mirrors what it just set.
+    $('f-sound').addEventListener('change', (e) => {
+      const r = e.target.closest('input[name=sound]'); if (!r) return;
+      const on = r.value === 'on';
+      LD.settings.mute = !on;
+      if (on && LD.sound) LD.sound.arm();
+      LD.saveSettings(); UI.applySettings();
+      const box = $('s-mute'); if (box) box.checked = LD.settings.mute;
+    });
     $('setup').addEventListener('change', syncSetup);
     $('setup').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -24915,7 +24954,7 @@ void main(){
   const RC = LD.record = {};
   const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const DEF = () => ({ v: 1, drives: 0, minutes: 0, km: 0, points: 0, best: 0, sightings: 0, correct: 0, firstAt: {}, bush: {}, scenes: {}, deeds: {}, started: null });
+  const DEF = () => ({ v: 1, drives: 0, minutes: 0, km: 0, points: 0, best: 0, sightings: 0, correct: 0, firstAt: {}, bush: {}, scenes: {}, deeds: {}, started: null, runs: [] });
   // LOCAL date, not toISOString(): UTC is a day ahead of most of the Americas through the
   // evening, and "keeping count since" showing tomorrow's date is the kind of small wrongness
   // that makes a player stop believing the rest of the panel.
@@ -24925,6 +24964,10 @@ void main(){
   // Object.assign is shallow, so a record written by an older build that lacks one of the maps
   // gets the DEFAULT object for it -- shared with nothing, because DEF() builds a fresh one.
   for (const k of ['firstAt', 'bush', 'scenes', 'deeds']) if (!RC.data[k] || typeof RC.data[k] !== 'object') RC.data[k] = {};
+  // `runs` is an ARRAY and the loop above would leave an object there, so it gets its own line.
+  // A record written before the run log existed simply starts collecting from the next drive;
+  // the lifetime totals above it are unaffected, so nothing is lost, only not backfilled.
+  if (!Array.isArray(RC.data.runs)) RC.data.runs = [];
   const save = () => LD.store.set('record', RC.data);
 
   // first run against an existing life store: everything on it predates the record
@@ -24964,6 +25007,7 @@ void main(){
       groups: ['mammal', 'bird', 'reptile'].map((g) => ({ g, seen: by(seen, g), total: by(LD.SPECIES, g) })),
       drives: r.drives, minutes: r.minutes, km: r.km, points: r.points, best: r.best, sightings: r.sightings, correct: r.correct, started: r.started,
       deeds: RC.DEEDS.map((d) => ({ id: d.id, label: d.label, done: !!r.deeds[d.id] })),
+      runs: r.runs.length, bestRuns: RC.best(5), lastRun: r.runs.length ? r.runs[r.runs.length - 1] : null,
     };
   };
 
@@ -24989,11 +25033,64 @@ void main(){
     }
     for (const d of RC.DEEDS) { let got = false; try { got = !!d.has(sum); } catch (e) { got = false; } if (got && !r.deeds[d.id]) r.deeds[d.id] = when || 1; }
     if (!r.started) r.started = when;
+
+    /* ---- the run log: one row per finished drive, so a drive has something to beat ----
+       The ask behind this was "a trophy and a leaderboard". The trophies are RC.DEEDS above and
+       the social half is 99-card.js, which explains at length why there is no server to rank
+       anybody on. What was still missing is the part a player actually feels: how this drive
+       compares with the one before it, and whether it was any good by their own standards. That
+       needs no server at all -- it is their own drives, on their own device.
+       Kept small on purpose: a row is a handful of numbers, and the cap drops the WEAKEST rows
+       rather than the oldest, so a first-drive fluke that is still somebody's best is never
+       quietly deleted out from under them. The last ten are always kept whatever they scored,
+       because "the drive before this one" has to survive even after a bad run of drives. */
+    const cfg = sum.cfg || {};
+    r.runs.push({
+      at: when, t: Date.now(), res: cfg.reserve || '', slot: cfg.slot || '', season: cfg.season || '',
+      diff: cfg.difficulty || '', min: Math.round((sum.minutes || 0) * 10) / 10,
+      pts: Math.round(sum.total || 0), stars: sum.stars || 0,
+      sp: (sum.speciesIds || []).length, rank: sum.rank || '',
+    });
+    if (r.runs.length > 200) {
+      const recent = r.runs.slice(-10);
+      const rest = r.runs.slice(0, -10).sort((a, b) => b.pts - a.pts).slice(0, 190).sort((a, b) => (a.t || 0) - (b.t || 0));
+      r.runs = rest.concat(recent);
+    }
     save();
+    // where this drive stands, worked out AFTER the push so it counts itself
+    sum.standing = RC.standing(r.runs[r.runs.length - 1]);
+    sum.prevRun = r.runs.length > 1 ? r.runs[r.runs.length - 2] : null;
     // hand the drive's own contribution back for the summary screen
     sum.fresh = fresh;
     sum.life = RC.stats();
     return fresh;
+  };
+
+  /** where one run stands among all of them: 1 is the best drive this player has had.
+      Ties go to the EARLIER drive, so "your best drive yet" means you BEAT it rather than
+      equalled it -- a small lie the player can check, and would.
+      TIES ARE BROKEN BY POSITION IN THE LOG, NOT BY `t`. The first version compared Date.now()
+      and a test committing four drives in one evaluate put identical milliseconds on all of
+      them, so no drive was ever earlier than another and a tie took first place. Wall-clock is
+      not an ordering here; the array already is one. `t` stays on the row because it is worth
+      having, but nothing ranks on it. */
+  RC.standing = function (run) {
+    const runs = RC.data.runs, i = runs.indexOf(run);
+    if (i < 0) return null;
+    let above = 0;
+    for (let j = 0; j < runs.length; j++) {
+      if (j === i) continue;
+      const x = runs[j];
+      if (x.pts > run.pts || (x.pts === run.pts && j < i)) above++;
+    }
+    return { place: above + 1, of: runs.length };
+  };
+
+  /** the run log, best first, for the panel. Array.prototype.sort is stable, and `runs` is in
+      the order the drives were finished, so equal scores come out oldest-first by themselves --
+      the same rule RC.standing applies. */
+  RC.best = function (n) {
+    return RC.data.runs.slice().sort((a, b) => b.pts - a.pts).slice(0, n || 5);
   };
 
   RC.clear = function () {
@@ -25009,6 +25106,18 @@ void main(){
   const hrs = (min) => (min < 60 ? Math.round(min) + ' min' : (min / 60).toFixed(1) + ' hours');
   // a 200 m first drive must not read as "0 km": keep a decimal until the total is worth rounding
   const kms = (km) => (km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString()) + ' km';
+  /** a run's conditions in a few words. Everything is looked up with a fallback, because a run
+      row outlives the build that wrote it: a reserve or a time of day could be renamed or
+      removed, and a stored id that no longer resolves must read as itself rather than blank. */
+  const runWhere = (run) => {
+    const W = LD.world, GM2 = LD.game;
+    const res = (W && W.MAPS && W.MAPS[run.res] && W.MAPS[run.res].short) || run.res || '';
+    const slot = (GM2 && GM2.SLOTS && GM2.SLOTS[run.slot] && GM2.SLOTS[run.slot].name) || run.slot || '';
+    return [res, slot].filter(Boolean).join(' · ');
+  };
+  const stars = (n) => '★'.repeat(Math.round(n)) + '<span class="fine">' + '☆'.repeat(Math.max(0, 5 - Math.round(n))) + '</span>';
+  const ORD = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  RC.ordinal = ORD;
 
   RC.bar = function (done, total) {
     const pc = total ? Math.round((done / total) * 100) : 0;
@@ -25026,6 +25135,19 @@ void main(){
         : L.seen >= L.total ? 'Every species in the guide. There is nothing left out there you have not named.'
           : 'Nothing new this time — ' + (L.total - L.seen) + ' still to find.') + '</p>';
     html += RC.bar(L.seen, L.total);
+    /* HOW THIS DRIVE COMPARES WITH THE ONE BEFORE IT -- which is the thing a leaderboard is
+       actually for, and the only form of it that works with no server and no account. Only
+       shown once there is a previous drive to compare with; on a first drive the line would be
+       a comparison with nothing, which reads as a bug. */
+    if (s.standing && s.prevRun) {
+      const st = s.standing, d = Math.round((s.total || 0) - (s.prevRun.pts || 0));
+      // each of these follows a full stop, so each has to read as the start of a sentence:
+      // "6th best of 7. exactly level with your last drive." looked like a typo
+      const vs = d === 0 ? 'Exactly level with your last drive'
+        : d > 0 ? d.toLocaleString() + ' better than your last drive'
+          : Math.abs(d).toLocaleString() + ' short of your last drive';
+      html += '<p><strong>' + (st.place === 1 ? 'Your best drive yet.' : ORD(st.place) + ' best of ' + st.of + '.') + '</strong> ' + esc(vs) + '.</p>';
+    }
     html += '<p class="fine">' + L.drives + ' drive' + (L.drives === 1 ? '' : 's') + ' · ' + kms(L.km) + ' · ' + hrs(L.minutes) + ' at the wheel · ' + L.points.toLocaleString() + ' points in total</p>';
     html += '<div class="row"><button type="button" class="btn small" id="sum-record">See your full record</button></div></section>';
     return html;
@@ -25092,6 +25214,27 @@ void main(){
     const done = L.deeds.filter((d) => d.done).length;
     html += '<section><h3 class="lab">Things you have done · ' + done + ' of ' + L.deeds.length + '</h3><ul class="recdeeds">'
       + L.deeds.map((d) => '<li class="' + (d.done ? 'on' : 'off') + '">' + (d.done ? '<b>✓</b> ' : '<span aria-hidden="true">–</span> ') + esc(d.label) + (d.done ? '' : ' <span class="sr-only">(not yet done)</span>') + '</li>').join('') + '</ul></section>';
+
+    /* --- your own drives, ranked. The honest leaderboard: no server, no account, no strangers,
+           and nothing that pretends to be verified. Just the drives this person has had. --- */
+    if (L.bestRuns.length) {
+      const last = L.lastRun;
+      html += '<section><h3 class="lab">Your best drives</h3>'
+        + '<table class="ledger runs"><tbody>'
+        + L.bestRuns.map((run, i) => {
+          const mine = run === last;
+          return '<tr' + (mine ? ' class="now"' : '') + '><td>' + (i + 1) + '</td>'
+            + '<td>' + esc(runWhere(run)) + '<span class="fine"> · ' + esc(run.at || '') + (mine ? ' · this drive' : '') + '</span></td>'
+            + '<td style="text-align:right">' + stars(run.stars) + '</td>'
+            + '<td style="text-align:right">' + (run.sp || 0) + ' <span class="fine">sp.</span></td>'
+            + '<td style="text-align:right"><b>' + (run.pts || 0).toLocaleString() + '</b></td></tr>';
+        }).join('')
+        + '</tbody></table>'
+        + '<p class="fine">' + (L.runs < 2
+          ? 'One drive logged. The next one has something to beat.'
+          : L.runs + ' drives logged on this device. Points are not comparable between drive lengths, so a 20-minute drive will usually sit above an 8-minute one.')
+        + '</p></section>';
+    }
 
     /* --- the driving --- */
     html += '<section><h3 class="lab">At the wheel</h3><div class="stat">'
@@ -26350,10 +26493,23 @@ void main(){
   (function addButton() {
     const before = $('b-tguide'); if (!before || $('b-ttour')) return;
     const b = document.createElement('button');
-    b.className = 'btn'; b.type = 'button'; b.id = 'b-ttour'; b.textContent = 'Show me round';
+    b.className = 'btn'; b.type = 'button'; b.id = 'b-ttour';
     b.title = 'Five guided minutes: take a photograph, log a sighting, set a camera trap, then see what Warden does with it';
     b.addEventListener('click', () => TR.start());
-    before.insertAdjacentElement('beforebegin', b);
+    /* WHERE IT SITS DEPENDS ON WHETHER YOU HAVE BEEN HERE BEFORE, and that is the whole point.
+       Looked at cold in a 1440x900 window -- an ordinary laptop -- the setup panel does not fit:
+       Drive length, this button and the three beside it are all below the fold, behind the
+       sticky Start bar. So the one thing written for a first-time visitor was the one thing a
+       first-time visitor could not see, and the obvious move is to press the big button, which
+       skips it. `.setup .actions` is `position: sticky`, so anything in that row is on screen
+       whatever the window size; on a first visit this goes there, beside Start, and says how
+       long it takes. Someone who has finished a drive gets it back in the secondary row, where
+       it does not compete with the thing they came to do. */
+    let fresh = false;
+    try { const r = LD.store.get('record', null); fresh = !r || !r.drives; } catch (e) { fresh = false; }
+    const row = document.querySelector('#setup .actions');
+    if (fresh && row) { b.textContent = 'Show me round · 5 min'; row.appendChild(b); }
+    else { b.textContent = 'Show me round'; before.insertAdjacentElement('beforebegin', b); }
   })();
 
   /* ---------------- opening it straight from a URL ---------------- */
