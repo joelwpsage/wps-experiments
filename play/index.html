@@ -13416,8 +13416,63 @@ void main(){
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || 'info'); el.textContent = msg;
     box.appendChild(el);
+    UI.placeToasts();
     setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, (secs || 4) * 1000 * (LD.settings.textScale > 1.1 ? 1.4 : 1));
   };
+  /* WHERE THE TOAST STACK SITS, measured rather than guessed.
+     The stack has a static top in CSS, and the top of the screen has at least two things that
+     can grow under it: the HUD button row, which wraps to two rows below ~560px and to THREE at
+     the Larger text size, and the guided tour's card. A fixed value cannot track either. It was
+     tried: an 11.6rem default cleared a two-row HUD at standard text and still buried it at
+     375px/Large by 1,281px^2 and at 375px/Larger by 22,734 -- worst for exactly the player who
+     turned the text up because they needed it bigger.
+     So: clear our own offset, measure where the stack would naturally fall, and move it only if
+     it really lands on something. Nothing overlaps on a desktop, so nothing moves there. */
+  UI.placeToasts = function () {
+    const root = document.documentElement, ts = $('toasts');
+    if (!ts) return;
+    /* Measure with the variable OFF. Measuring while our own offset is applied asks "does it
+       overlap where I already moved it to", which is no after one call -- the offset would be
+       dropped, the overlap would come back, and the stack would flicker between the two. */
+    const had = root.style.getPropertyValue('--toast-top');
+    root.style.removeProperty('--toast-top');
+    const t = ts.getBoundingClientRect();
+    const op = (ts.offsetParent || document.body).getBoundingClientRect();
+    let bottom = 0;
+    for (const sel of ['.hbtns', '#tour']) {
+      const e = document.querySelector(sel);
+      if (!e || e.hidden) continue;
+      const r = e.getBoundingClientRect();
+      if (!r.height || !t.height) continue;
+      if (t.left >= r.right || t.right <= r.left) continue;   // the two bands never cross
+      if (t.top >= r.bottom) continue;                        // already clear of it
+      if (r.bottom > bottom) bottom = r.bottom;
+    }
+    if (!bottom) { if (had) root.style.removeProperty('--toast-top'); return; }
+    /* Cap against the window, not the touch pads: a toast is pointer-events:none, so crossing
+       the pads costs nothing, while stopping short of what it must clear costs the whole fix. */
+    const cap = Math.round(window.innerHeight - op.top - 190);
+    root.style.setProperty('--toast-top', Math.max(0, Math.min(Math.round(bottom - op.top + 10), cap)) + 'px');
+  };
+  let placeQ = 0;
+  UI.queueToastPlace = function () {
+    if (placeQ) return;
+    placeQ = requestAnimationFrame(() => { placeQ = 0; UI.placeToasts(); });
+  };
+  window.addEventListener('resize', () => UI.queueToastPlace());
+  /* Measuring ONCE, when the toast is created, is too early: the button row is still settling
+     -- web fonts land after first paint and change how wide each label is, which changes how
+     many rows it wraps to. Measured at 375px/Larger the row was two rows deep when the welcome
+     toast appeared and three rows deep a moment later, so a stack placed on the first reading
+     ended up back underneath it. Watch the row instead and re-measure whenever its box moves;
+     that covers the font, the text-size setting and the window all at once. */
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => UI.queueToastPlace());
+    const watch = () => { const row = document.querySelector('.hbtns'); if (row) ro.observe(row); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => UI.queueToastPlace());
+  }
+
   UI.announce = function (text) { const s = $('sr'); s.textContent = ''; setTimeout(() => { s.textContent = text; }, 30); };
   UI.pulseScore = function () { /* score chip is updated every frame */ };
 
@@ -13530,6 +13585,9 @@ void main(){
     const showTouch = s.touch === 'on' || (s.touch === 'auto' && s.coarse);
     $('touch').hidden = !showTouch;
     $('mini').hidden = !s.minimap;
+    /* Text size changes how many rows the HUD buttons wrap to, so the toast stack has to be
+       measured again -- next frame, once the new --ts has been laid out. */
+    UI.queueToastPlace();
   };
   function trapFocus(e) {
     if (e.key !== 'Tab') return;
@@ -26422,36 +26480,14 @@ void main(){
       if (b.height && b.top < floor) floor = b.top;
     }
     n.style.maxHeight = Math.max(110, Math.round(floor - h.top - y - 10)) + 'px';
-    yieldToasts(n);
+    if (LD.ui && LD.ui.placeToasts) LD.ui.placeToasts();
   }
 
-  /* The toast stack is centred on the window and 34rem wide; the card is 19rem down the left
-     edge. Below about 1180px those two bands cross, and the toasts are drawn over the card --
-     so the first thing the tour says is hidden behind the welcome message that tells you to
-     read it. Measured hidden area at the moment the tour starts: 1680/1440/1280 clear, 1180
-     312px^2, 1024 7,600, 893 9,860, 768 14,144, and on a 375px phone 56,880 -- the card almost
-     entirely buried, every time, because the two are the same width as the screen.
-     There is no room to put them side by side on a phone, so the toasts go BELOW the card
-     instead, and only where the bands really cross: a wide window keeps its toasts top-centre.
-     Clamped so a tall card can never push them off the bottom; past the clamp the card scrolls
-     and its heading, which is the part that matters, stays in the clear. */
-  function yieldToasts(card) {
-    const root = document.documentElement, ts = document.querySelector('.toasts');
-    if (!ts) return;
-    const c = card.getBoundingClientRect(), t = ts.getBoundingClientRect();
-    if (!c.height || t.left >= c.right) { root.style.removeProperty('--toast-top'); return; }
-    /* The stack hangs off #app, not off #hud, so `top` is measured from THAT box -- taking the
-       card's own anchor instead would be right only while the two happen to share an origin. */
-    const op = (ts.offsetParent || document.body).getBoundingClientRect();
-    const want = Math.round(c.bottom - op.top + 10);
-    /* Cap for the window, not for the touch pads. The first version stopped above the pads and
-       on a phone that put the stack at 190px -- inside the card's own 137-386 band, so it moved
-       and hid exactly as much as before, 56,940px^2, unchanged to the pixel. A toast is
-       pointer-events:none, so crossing the pads costs nothing; stopping short of the card's
-       bottom costs the whole fix. */
-    const cap = Math.round(window.innerHeight - op.top - 190);   // room for two toasts on screen
-    root.style.setProperty('--toast-top', Math.max(0, Math.min(want, cap)) + 'px');
-  }
+  /* The tour card used to move the toast stack itself, with its own copy of this measurement.
+     It now asks UI.placeToasts(), which considers the HUD button row as well -- the card was
+     never the only thing the stack could land on, and keeping two copies meant fixing one.
+     Measured hidden area at the moment the tour starts, before any of this: 1680/1440/1280
+     clear, 1180 312px^2, 1024 7,600, 893 9,860, 768 14,144, and on a 375px phone 56,880. */
 
   function render() {
     const n = el(); if (!n) return;
