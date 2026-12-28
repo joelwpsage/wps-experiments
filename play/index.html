@@ -125,8 +125,15 @@ i.sci { font-style: italic; }
 /* ---------- touch controls ---------- */
 .hud > .touch { display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
 .touch .pad { display: grid; gap: .4rem; }
-.touch .pad.l { grid-template-columns: repeat(2, 3.6rem); }
-.touch .pad.r { grid-template-columns: repeat(3, 3.6rem); }
+/* The two pads are five columns across in total, and at 3.6rem each they stop fitting as soon
+   as the text size goes up: measured, the right pad ran 55px off a 360px screen at Larger and
+   40px off a 375px one, taking the zoom and the GO button with it -- a phone player who turned
+   the text up could not reach the accelerator. The button size is capped against the screen so
+   the pads always fit: five columns, three inner gaps, 32px of HUD padding and 16px between the
+   two pads. On anything roomy the min() picks 3.6rem and nothing changes. */
+.touch { --tb: min(3.6rem, calc((100vw - 48px - 1.2rem) / 5)); }
+.touch .pad.l { grid-template-columns: repeat(2, var(--tb)); }
+.touch .pad.r { grid-template-columns: repeat(3, var(--tb)); }
 .tbtn { height: 3.6rem; border-radius: 4px; border: 0; background: rgba(44,55,38,.82); color: #f1edda; font-family: var(--display); font-weight: 700; font-size: 1rem; letter-spacing: .04em; box-shadow: inset 0 0 0 2px rgba(241,237,218,.7); touch-action: none; -webkit-user-select: none; user-select: none; }
 .tbtn.wide { grid-column: span 2; }
 .tbtn[aria-pressed="true"], .tbtn:active { background: #0b7c8f; }
@@ -312,7 +319,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   .toasts { top: var(--toast-top, max(11.6rem, calc(env(safe-area-inset-top, 0px) + 11.6rem))); }
 }
 @media (max-height: 520px) {
-  .tbtn { height: 2.9rem; } .touch .pad.l { grid-template-columns: repeat(2, 3.2rem); } .touch .pad.r { grid-template-columns: repeat(3, 3.2rem); }
+  .tbtn { height: 2.9rem; } .touch { --tb: min(3.2rem, calc((100vw - 48px - 1.2rem) / 5)); }
   #mini { width: 5rem; height: 5rem; }
   .board { padding: .35rem .6rem; } .hbtn { min-height: 2.4rem; padding: .35rem .6rem; } .hbtn kbd { display: none; }
   .prompt .board { font-size: 1rem; } .prompt button.board { min-height: 2.4rem; }
