@@ -124,6 +124,24 @@ i.sci { font-style: italic; }
 
 /* ---------- touch controls ---------- */
 .hud > .touch { display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+/* The pads are pinned to the bottom of the HUD rather than sitting last in its flex column, and
+   that is not a nicety. In the column, anything that grows above them pushes them DOWN and off:
+   measured on the published build, 667x375 at Larger text put all nine pad buttons at y=381 on a
+   375px screen, 568x320 did it at STANDARD text, and 320x568 -- an ordinary small phone held the
+   ordinary way up -- did it at Larger text, at y=678 on a 568px screen. No accelerator, no brake,
+   no steering, on the one kind of device that has nothing else to drive with.
+   Nothing was clipped and nothing scrolled sideways, which is why the fits matrix, whose three
+   assertions were all about the horizontal, called every one of those rows green.
+   The first version of this fix lived in `max-height: 520px`, which is how 320x568 stayed broken
+   after it: a short screen was never the condition, a screen with more chrome than room was. So
+   it is unconditional, and .hud-bottom gets a matching bottom margin so the speedo/prompt/map row
+   sits above the pads rather than under them. That margin has to be the pads' REAL height -- two
+   rows plus the gap, written exactly the way the .tbtn rules write it -- and :has keeps it off the
+   screens where the pads are hidden, since a desktop window owes them no room. */
+.hud > .touch { position: absolute; left: max(16px, env(safe-area-inset-left, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+.hud:has(> .touch:not([hidden])) .hud-bottom { margin-bottom: calc(2 * 3.6rem + .9rem); }
+@media (max-height: 520px) { .hud:has(> .touch:not([hidden])) .hud-bottom { margin-bottom: calc(2 * min(2.9rem, 46px) + .9rem); } }
 .touch .pad { display: grid; gap: .4rem; }
 /* The two pads are five columns across in total, and at 3.6rem each they stop fitting as soon
    as the text size goes up: measured, the right pad ran 55px off a 360px screen at Larger and
@@ -303,6 +321,20 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
      the same row already does unprompted at 900px. */
   .hbtns { grid-area: 2 / 1 / 3 / 3; pointer-events: auto; flex-wrap: wrap; justify-content: flex-start; }
   .hbtns .hbtn { flex: 1 1 auto; min-width: 0; }
+  /* ...but on a narrow screen with the text turned up, wrapping is the thing that breaks it: the
+     same ten buttons go to three rows, 190px of a 568px phone, and the speedo, the map and the
+     prompt end up behind the driving pads. There they stop wrapping and scroll on one line, with
+     flex: 0 0 auto so each button still gets its whole label -- the mask on the right edge is the
+     only thing saying there is more, so do not drop it. Standard text is untouched: two tidy rows,
+     nothing to scroll, which is what everybody who has not changed the setting still sees. */
+  [data-bigtext="yes"] .hbtns { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.6rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.6rem), transparent); }
+  [data-bigtext="yes"] .hbtns::-webkit-scrollbar { display: none; }
+  [data-bigtext="yes"] .hbtns .hbtn { flex: 0 0 auto; }
+  [data-bigtext="yes"] .tbtn { height: min(3.6rem, 56px); }
+  [data-bigtext="yes"] .hud:has(> .touch:not([hidden])) .hud-bottom { margin-bottom: calc(2 * min(3.6rem, 56px) + .9rem); }
+  [data-bigtext="yes"] #mini { width: min(6rem, 96px); height: min(6rem, 96px); }
   .hud-bottom { grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
   .hud-bc { grid-area: 1 / 1 / 2 / 3; } .hud-bl { grid-area: 2 / 1; } .hud-br { grid-area: 2 / 2; }
   .narrow-only { display: inline; } .wide-only { display: none; }
@@ -325,6 +357,38 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 }
 @media (max-height: 520px) {
   .tbtn { height: 2.9rem; } .touch { --tb: min(3.2rem, calc((100vw - 48px - 1.2rem) / 5)); }
+  /* Pinning them stops the pads being lost, but the chrome above still wants 488px of a 351px
+     box at Larger text, so it lands on top of them. Three caps, aimed at the growth itself:
+     the button row stops WRAPPING (each extra row cost 44px at Larger text) and scrolls on one
+     line instead -- flex: 0 0 auto, never 1 1 0, or the labels go back to reading "Guid...";
+     and the pads and the minimap stop scaling with the text size once the screen is this short,
+     at 46px and 80px, which is what they already measure at standard text, so nothing changes
+     for anybody but the player who turned the text up. 46px still clears the 44px touch target.
+     That is most of it back, but not all: at 667x375 with Larger text the chrome still wants
+     ~386px of a 351px box, so the speedo, the prompt and the minimap overlap the top edge of the
+     pads by ~25px. A sideways phone at Larger text genuinely cannot show this much at once. What
+     matters is that the pads are painted ON TOP and .toasts is pointer-events: none, so every tap
+     still lands on the control -- nothing is unreachable, and what is overlapped is readouts that
+     the Map panel repeats. Do not "fix" that by un-pinning the pads. */
+  .hbtns { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: flex-start; }
+  .hbtns::-webkit-scrollbar { display: none; }
+  .hbtns .hbtn { flex: 0 0 auto; }
+  .tbtn { height: min(2.9rem, 46px); }
+  #mini { width: min(5rem, 80px); height: min(5rem, 80px); }
+  /* The narrow-screen big-text rules are [data-bigtext] .tbtn, which outranks a bare .tbtn
+     wherever both apply -- a sideways phone is narrow AND short -- so the short-screen sizes have
+     to be restated at the same weight or the pads come back 10px taller than this block asked
+     for and land back on the speedo. Measured the difference: pads at y=243 instead of y=265. */
+  [data-bigtext="yes"] .tbtn { height: min(2.9rem, 46px); }
+  [data-bigtext="yes"] #mini { width: min(5rem, 80px); height: min(5rem, 80px); }
+  [data-bigtext="yes"] .hud:has(> .touch:not([hidden])) .hud-bottom { margin-bottom: calc(2 * min(2.9rem, 46px) + .9rem); }
+  /* And the last of it: the narrow-screen rule stacks the bottom row into TWO rows (prompt over
+     speedo + map), which costs the height of the shorter one twice. A short screen is short, not
+     narrow -- 667px of width is plenty to stand the three of them side by side, the way they
+     already stand on a desktop. One row instead of two is the 54px that finally makes 667x375 at
+     Larger text add up: 317 of 351, with room to spare and nothing on top of anything. */
+  .hud-bottom { grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto); }
+  .hud-bc { grid-area: auto; } .hud-bl { grid-area: auto; } .hud-br { grid-area: auto; }
   #mini { width: 5rem; height: 5rem; }
   .board { padding: .35rem .6rem; } .hbtn { min-height: 2.4rem; padding: .35rem .6rem; } .hbtn kbd { display: none; }
   .prompt .board { font-size: 1rem; } .prompt button.board { min-height: 2.4rem; }
@@ -13594,6 +13658,13 @@ void main(){
     const s = LD.settings;
     document.documentElement.style.setProperty('--ts', s.textScale);
     app().dataset.contrast = s.contrast ? 'high' : '';
+    /* A media query can read the screen but not the player's text size, and it is the CROSSING of
+       the two that breaks the HUD: at 320x568 with Larger text the ten buttons wrap to three rows
+       and 190 of 568 pixels go to secondary navigation, which buried the speedo, the minimap and
+       the prompt that tells you what to do. So the setting marks itself and the stylesheet can ask.
+       1.15 is the first step above standard, and the layouts measured clean at it; the trouble
+       starts where the rows multiply. */
+    app().dataset.bigtext = s.textScale > 1.15 ? 'yes' : '';
     const showTouch = s.touch === 'on' || (s.touch === 'auto' && s.coarse);
     $('touch').hidden = !showTouch;
     $('mini').hidden = !s.minimap;
