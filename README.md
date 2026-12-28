@@ -18,6 +18,9 @@ otherwise.
 index.html          the whole page, and THE FILM LIST near the bottom of it
 assets/styles.css   the design system — tokens at the top, one comment per block
 assets/app.js       nav, reveal-on-scroll, parallax, lightbox, drag-scroll, film player
+tools/audit_fits.js does the page fit? eight viewports x the browser's own font size, with a
+                    control. Run it before publishing a layout change -- it caught five grids
+                    whose tracks could not shrink below their own 300px minimum
 assets/img/         hero and card art (see "Where the pictures come from")
 media/films/        the film files themselves, and a poster frame for each (~110 MB)
 play/index.html     Lowveld Drive, a single self-contained HTML file (~1.9 MB)
