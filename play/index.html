@@ -478,6 +478,41 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .recdeeds li.off { color: var(--ink-2); }
 .recdeeds li.on b { color: var(--good); font-weight: 700; }
 
+/* ---------- trophies and standings (src/99-trophy.js) ----------
+   The three medal colours are the one place in this sheet that is allowed a literal: a metal
+   IS its colour, and a gold trophy that goes teal in the dark theme is not a gold trophy. They
+   are picked to clear 3:1 against both --paper values, which the token pairs would not do if
+   they were simply reused. Everything else here is a token. */
+.trolist { list-style: none; padding: 0; margin: .3rem 0 .9rem; }
+.trolist li { padding-left: 1.5rem; position: relative; margin-bottom: .5rem; max-width: 62ch; line-height: 1.35; }
+.trolist li.off { color: var(--ink-2); }
+.trolist li.off b { font-weight: 600; }
+.trolist li.on b { font-weight: 700; }
+.tro-m { position: absolute; left: 0; top: .32em; width: .8rem; height: .8rem; border-radius: 50%; border: 1.5px solid currentColor; }
+.tro-m.gold { color: #c08a00; }
+.tro-m.silver { color: #8f9aa0; }
+.tro-m.bronze { color: #a2653a; }
+.trolist li.on .tro-m { background: currentColor; }
+.tro-h { line-height: 1.4; margin: .9rem 0 0; }
+.tro-at { white-space: nowrap; }
+/* A won trophy on the drive summary is the one moment this feature has, so it gets a frame. */
+.trowon { border: 1.5px solid var(--focus); border-radius: 3px; padding: .7rem .8rem; background: var(--paper-2); }
+.trowon .lab { margin-top: 0; }
+.trowon .trolist { margin-bottom: .5rem; }
+/* A nowrap row of rank buttons would starve on a phone exactly the way the Warden night slider
+   did; .row already wraps, and the label is allowed to sit on its own line above them. */
+.tro-sorts { gap: .35rem; }
+.tro-sorts .fine { flex: 0 0 auto; }
+.tro-sorts .btn.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+/* Five columns do not fit 320px however they are sized, so the table scrolls sideways inside
+   its own box rather than pushing the panel wider than the screen. */
+.tro-scroll { overflow-x: auto; }
+.tro-table { min-width: 21rem; }
+.tro-table thead th { font-family: var(--display); font-weight: 600; color: var(--ink-2); font-size: .9rem; }
+.tro-table td:nth-child(2) { width: 99%; }
+.trodrop { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.trodrop li { display: flex; gap: .6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
 /* ---- the guided tour card (src/98-tour.js) ----------------------------------
    #tour is a child of #hud, which is a flex COLUMN whose .hud-bottom carries
    margin-top:auto. A card left in that flow would land under the bottom row and
@@ -27103,6 +27138,13 @@ void main(){
       dd, dn: LD.record.DEEDS.length,
       st: L.started || '',
       h: CD.listHash(ids), sp: packSeen(ids),
+      /* Trophies ride along when 99-trophy.js is present, and the card is unchanged when it is
+         not. Same hazard as the species list and the same remedy: the bits are against the
+         trophy ids SORTED and `th` is a hash of that sorted list, so a reader on a different
+         build shows the COUNT the sender sent and does not name which ones. A reader on an
+         older build ignores both fields, which is why this needed no version bump. */
+      tr: (LD.trophy && LD.trophy.pack()) || '', th: (LD.trophy && LD.trophy.listHash()) || '',
+      trn: (LD.trophy && LD.trophy.TROPHIES.length) || 0,
     };
   };
 
@@ -27224,6 +27266,12 @@ void main(){
     const dn = p.dn || 11;
     let done = 0; for (let i = 0; i < dn; i++) if (p.dd & (1 << i)) done++;
     txt(x, '', 23, 700, INK).fillText(done + ' of ' + dn + ' things done', M, 566);
+    /* the trophy count, on the same line and the other end. Counted from the BITS the sender
+       packed, not from our own list, so it is right even when the two builds differ. */
+    if (p.tr) {
+      const tn = (LD.trophy && LD.trophy.countBits(p.tr)) || 0;
+      txt(x, '', 23, 700, GOLD, 'right').fillText(tn + ' of ' + (p.trn || tn) + ' trophies', W - M, 566);
+    }
     const sq = 25, gap = 9, x0 = M;
     for (let i = 0; i < dn; i++) {
       const bx = x0 + i * (sq + gap), by = 582;
@@ -27335,7 +27383,7 @@ void main(){
         + '<div class="row"><button type="button" class="btn" id="card-save" data-autofocus>Save the picture</button>'
         + (CD.canShareFile() ? '<button type="button" class="btn" id="card-share">Send it</button>' : '')
         + '<button type="button" class="btn" id="card-copy">Copy the link</button></div>'
-        + '<p class="fine">The whole record travels inside the link itself &mdash; your totals, which of the eleven things you have done, and which species you have named. Nothing is uploaded and there is no account anywhere.</p>';
+        + '<p class="fine">The whole record travels inside the link itself &mdash; your totals, which of the eleven things you have done, which trophies you have won, and which species you have named. Nothing is uploaded and there is no account anywhere.</p>';
     }
     body.innerHTML = html;
 
@@ -27395,6 +27443,501 @@ void main(){
     compare: (p) => CD.compare(p), received: () => CD.received,
     drawTo: (p) => CD.draw(p || CD.payload()),
     hook: () => CD.hook || null,
+  };
+})();
+/* ==== src/99-trophy.js — trophies, and a standings table with more than one person in it ====
+
+   The ask, from the meeting notes, was "a trophy and a leaderboard". Two things already existed
+   and neither of them was quite it:
+
+   `96-record.js` has eleven DEEDS — a flat checklist of things the reserve offers. They are
+   useful, but a deed is a tickbox: no difficulty, no rarity, no moment, and the player only
+   ever discovers one by opening a panel and noticing a tick that was not there before. Nothing
+   is ever AWARDED.
+
+   `99-card.js` does the social half honestly — a picture and a link, no server, no account —
+   and when you open somebody's card it compares the two records. But it compares exactly TWO,
+   in the moment, and then forgets. Open a second person's card and the first is gone. That is a
+   head-to-head, not a leaderboard.
+
+   So this file is the two missing halves:
+
+   1. THIRTY-TWO TROPHIES, in three tiers, each with a citation that says what it took. They are
+      evaluated at the end of a drive, announced when they are won, and kept in a cabinet that
+      shows the unwon ones too — because an unwon trophy with its citation visible is the only
+      part of this that makes somebody go back out and try something they have never tried.
+
+   2. A STANDINGS TABLE. When somebody sends you a card you can KEEP it, and from then on they
+      are a row. Five friends send you cards and you have a five-person leaderboard, ranked on
+      whichever column you like, held on your own device and nowhere else.
+
+   WHY NOT A SERVER. Same reason as the card, and it has not changed: this is a static HTML file
+   on a public host, and standing up an account system to rank people on a toy means collecting
+   names and scores on somebody's infrastructure and looking after them. The standings table is
+   what a leaderboard is actually FOR — seeing where you sit among people you know — without any
+   of that. The honesty cost is that none of it is verified, and the panel says so plainly rather
+   than dressing a base64 string up as a score service.
+
+   TROPHY BITS CARRY THE SAME HAZARD THE SPECIES LIST DID, AND THE SAME FIX. A card packs which
+   trophies are won into a bitfield, and trophies will be added. If the bits were positional in
+   file order, every card made today would decode as the wrong trophies the day the list grows —
+   exactly the bug `99-card.js` documents at length for species. So the bits are against the ids
+   SORTED, and the payload carries a hash of that sorted list. A reader whose list does not match
+   shows the COUNT the sender sent and does not name which ones. Count survives, naming is
+   dropped rather than guessed. `tests/play/trophy.js` checks that with a deliberately altered
+   list.
+
+   NOTHING IN HERE IS LOAD-BEARING FOR THE GAME. Every hook calls the original first and adds
+   afterwards, so deleting this file removes trophies and standings and leaves the rest intact. */
+'use strict';
+(function () {
+  const LD = window.LD, GM = LD.game, RC = LD.record;
+  if (!RC) return;                       // record is the ledger these sit on; without it, nothing to do
+  const TY = LD.trophy = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const today = () => { try { const d = new Date(), z = (n) => (n < 10 ? '0' : '') + n; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); } catch (e) { return ''; } };
+  const save = () => LD.store.set('record', RC.data);
+
+  /* ---------------- where the extra bookkeeping lives ----------------
+     `RC.data.runs` carries reserve, slot, season and difficulty per drive, which covers most
+     career questions. It does NOT carry the weather, and run rows are capped at 200 — so a
+     career trophy that counted rows would quietly become unwinnable for a long-standing player
+     whose early drives had been trimmed. Anything a career trophy counts therefore gets its own
+     running tally here, written once per finished drive and never trimmed. */
+  const norm = function () {
+    const r = RC.data;
+    if (!r.trophies || typeof r.trophies !== 'object') r.trophies = {};
+    if (!r.tally || typeof r.tally !== 'object') r.tally = {};
+    for (const k of ['wx', 'slot', 'res', 'season', 'diff', 'bushRight', 'scenesWatched']) if (!r.tally[k] || typeof r.tally[k] !== 'object') r.tally[k] = {};
+    for (const k of ['fiveStarPhotos', 'cleanDrives', 'vetCalls', 'trapSpecies', 'droneFlights', 'heliFlights', 'boatTrips', 'footScenes']) if (typeof r.tally[k] !== 'number') r.tally[k] = 0;
+    if (!Array.isArray(r.roster)) r.roster = [];
+  };
+  norm();
+
+  /* ================================================================= the trophies
+
+     THE TEST OF A TIER. Bronze is something a curious player meets by playing: no planning, just
+     turning up and trying the thing. Silver needs a deliberate decision — to go out at night, to
+     take the boat, to leave the vehicle. Gold is the long game: a thing nobody gets by accident
+     and most players will never finish.
+
+     THE TEST OF A CITATION. It says what was done, in the words a guide would use, and it reads
+     the same whether the trophy is won or not — because the unwon ones are the ones doing the
+     work. "Watch a hunt through to its end" is a thing to go and do. "Hunt Watcher" is not. */
+  const n = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
+  const items = (b) => (b && Array.isArray(b.items) ? b.items : []);
+  const bushRight = (s, id) => items(s.bush).some((i) => i && i.id === id && i.result === 'right');
+  const keys = (o) => Object.keys(o || {});
+
+  TY.TROPHIES = [
+    /* ---- bronze: met by playing ---- */
+    { id: 'first-drive', tier: 'bronze', name: 'Through the gate', cite: 'Finish a drive.', career: (c) => c.stats.drives >= 1 },
+    { id: 'ten-in-a-drive', tier: 'bronze', name: 'Ten before breakfast', cite: 'Name ten species on one drive.', drive: (s) => (s.speciesIds || []).length >= 10 },
+    { id: 'first-frame', tier: 'bronze', name: 'The first frame', cite: 'Take a photograph worth three stars.', drive: (s) => n(s.photo && s.photo.best && s.photo.best.stars) >= 3 },
+    { id: 'read-the-ground', tier: 'bronze', name: 'Read the ground', cite: 'Find spoor on foot and read it.', drive: (s) => n(s.tracks && s.tracks.found) >= 1 },
+    { id: 'after-dark', tier: 'bronze', name: 'After dark', cite: 'Finish a night drive.', drive: (s) => (s.cfg || {}).slot === 'night' },
+    { id: 'eyes-up', tier: 'bronze', name: 'Eyes up', cite: 'Put the drone in the air.', drive: (s) => n(s.drone && s.drone.flights) >= 1 },
+    { id: 'something-in-the-night', tier: 'bronze', name: 'Something in the night', cite: 'Have a camera trap catch a species while you were away.', drive: (s) => n(s.camtrap && s.camtrap.species) >= 1 },
+    { id: 'lunch', tier: 'bronze', name: 'Lunch at the lodge', cite: 'Stop at the lodge in the middle of a drive.', drive: (s) => !!s.lodge },
+    { id: 'made-the-call', tier: 'bronze', name: 'Made the call', cite: 'Report an animal in trouble instead of approaching it.', drive: (s) => items(s.vet).length >= 1 },
+    { id: 'asked-the-guide', tier: 'bronze', name: 'Asked the guide', cite: 'Ask Sipho something, and act on the answer.', drive: (s) => n(s.guide && s.guide.asks) >= 3 },
+    { id: 'the-leopard', tier: 'bronze', name: 'The leopard he called in', cite: 'Find the leopard Sipho puts you onto.', drive: (s) => !!(s.guide && s.guide.leopard) },
+
+    /* ---- silver: a decision, then the follow-through ---- */
+    { id: 'twenty-five', tier: 'silver', name: 'Twenty-five named', cite: 'Identify twenty-five of the species in the guide.', career: (c) => c.stats.seen >= 25 },
+    { id: 'forty-birds', tier: 'silver', name: 'Forty birds', cite: 'Identify forty birds. They are most of the list and the hardest half of it.', career: (c) => (c.stats.groups.find((g) => g.g === 'bird') || {}).seen >= 40 },
+    { id: 'not-one-complaint', tier: 'silver', name: 'Not one complaint', cite: 'Drive a quarter of an hour without a single conduct penalty.', drive: (s) => n(s.minutes) >= 15 && n(s.penTotal) === 0 },
+    { id: 'worth-keeping', tier: 'silver', name: 'A frame worth keeping', cite: 'Take a five-star photograph.', drive: (s) => n(s.photo && s.photo.best && s.photo.best.stars) >= 5 },
+    { id: 'stayed-for-it', tier: 'silver', name: 'Stayed for it', cite: 'Watch a hunt through to its end instead of driving on.', drive: (s) => (s.scenes || []).some((x) => x && x.watched) },
+    { id: 'three-encounters', tier: 'silver', name: 'Three right answers', cite: 'Handle three different bush encounters correctly, on foot.', career: (c) => keys(c.r.tally.bushRight).length >= 3 },
+    { id: 'both-reserves', tier: 'silver', name: 'Both sides of the river', cite: 'Finish a drive in each of the two reserves.', career: (c) => keys(c.r.tally.res).length >= 2 },
+    { id: 'all-four-slots', tier: 'silver', name: 'Dawn to dark', cite: 'Finish a drive in each of the four times of day.', career: (c) => keys(c.r.tally.slot).length >= 4 },
+    { id: 'every-sky', tier: 'silver', name: 'Whatever the sky does', cite: 'Finish a drive in each of the five kinds of weather.', career: (c) => keys(c.r.tally.wx).length >= 5 },
+    { id: 'counted-from-the-air', tier: 'silver', name: 'Counted from the air', cite: 'Fly a helicopter census and have the count stand up.', drive: (s) => n(s.heli && s.heli.census && s.heli.census.pts) > 0 },
+    { id: 'out-on-the-water', tier: 'silver', name: 'Out on the water', cite: 'Take the boat a kilometre out on the dam.', drive: (s) => n(s.boat && s.boat.km) >= 1 },
+    { id: 'sex-age-behaviour', tier: 'silver', name: 'Sex, age and behaviour', cite: 'Get ten details right on one drive — not just the species.', drive: (s) => n(s.detailRight) >= 10 },
+    { id: 'five-nights', tier: 'silver', name: 'Five nights out', cite: 'Finish five night drives.', career: (c) => n(c.r.tally.slot.night) >= 5 },
+    { id: 'hundred-km', tier: 'silver', name: 'A hundred kilometres', cite: 'Drive a hundred kilometres in the reserve, all told.', career: (c) => c.stats.km >= 100 },
+
+    /* ---- gold: the long game ---- */
+    { id: 'master-naturalist', tier: 'gold', name: 'Master naturalist', cite: 'Earn the top rank on a drive — which takes conduct as well as knowledge.', drive: (s) => s.rank === 'Master naturalist' },
+    { id: 'spotless', tier: 'gold', name: 'Spotless', cite: 'Twenty minutes, five stars, and nothing done wrong.', drive: (s) => n(s.stars) >= 5 && n(s.minutes) >= 20 && n(s.penTotal) === 0 },
+    { id: 'got-them-out', tier: 'gold', name: 'Got them out alive', cite: 'Handle a snakebite in the bush correctly.', drive: (s) => bushRight(s, 'snakebite') },
+    { id: 'the-arrest', tier: 'gold', name: 'The arrest', cite: 'Work a poaching incident through to an arrest.', drive: (s) => bushRight(s, 'poach') },
+    { id: 'every-encounter', tier: 'gold', name: 'Every encounter answered', cite: 'Handle every one of the bush encounters correctly, at least once each.', career: (c) => { const SC = (LD.danger && LD.danger.SCENARIOS) || []; return SC.length > 0 && SC.every((x) => c.r.tally.bushRight[x.id]); } },
+    { id: 'every-hunt', tier: 'gold', name: 'Every hunt watched through', cite: 'Stay for every kind of wildlife action the reserve has, start to finish.', career: (c) => { const H = keys((LD.wild && LD.wild.SCENES) || {}); return H.length > 0 && H.every((k) => c.r.tally.scenesWatched[k]); } },
+    { id: 'every-mammal', tier: 'gold', name: 'Every mammal', cite: 'Identify every mammal in the guide.', career: (c) => { const g = c.stats.groups.find((x) => x.g === 'mammal'); return !!g && g.total > 0 && g.seen >= g.total; } },
+    { id: 'the-whole-guide', tier: 'gold', name: 'The whole guide', cite: 'Identify every species in the field guide. There is nothing left out there you have not named.', career: (c) => c.stats.total > 0 && c.stats.seen >= c.stats.total },
+  ];
+
+  TY.TIERS = ['gold', 'silver', 'bronze'];
+  TY.TIERNAME = { bronze: 'Bronze', silver: 'Silver', gold: 'Gold' };
+  TY.byId = {};
+  for (const t of TY.TROPHIES) TY.byId[t.id] = t;
+
+  /* ---------------- the stable, sorted id list, and its hash ----------------
+     Lifted deliberately from `99-card.js`'s species handling rather than invented again: the
+     hazard is identical and so is the remedy. FNV-1a, six hex characters. */
+  TY.sortedIds = () => TY.TROPHIES.map((t) => t.id).sort();
+  TY.listHash = function (ids) {
+    let h = 0x811c9dc5;
+    const s = (ids || TY.sortedIds()).join(',');
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0').slice(0, 6);
+  };
+  const b64 = (bin) => btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64 = (s) => atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+  /** won trophies as bits against the sorted list, packed to bytes. A bitfield in a NUMBER would
+      go negative at the 32nd trophy and break at the 33rd; this does not care how many there are. */
+  TY.pack = function (won) {
+    const ids = TY.sortedIds(), w = won || RC.data.trophies, bytes = [];
+    for (let i = 0; i < ids.length; i += 8) {
+      let b = 0;
+      for (let j = 0; j < 8 && i + j < ids.length; j++) if (w[ids[i + j]]) b |= 1 << j;
+      bytes.push(b);
+    }
+    return b64(String.fromCharCode.apply(null, bytes));
+  };
+  TY.unpack = function (s) {
+    const ids = TY.sortedIds(), out = {};
+    try { const bin = unb64(s); for (let i = 0; i < ids.length; i++) if (bin.charCodeAt(i >> 3) & (1 << (i % 8))) out[ids[i]] = 1; } catch (e) { /* mangled: nothing won, rather than a wrong list */ }
+    return out;
+  };
+  /** how many a payload claims, whoever wrote it. Counts the BITS, so it is right even when the
+      sender's list differs from ours — only the naming needs the hash to agree. */
+  TY.countBits = function (s) {
+    let c = 0;
+    try { const bin = unb64(s); for (let i = 0; i < bin.length; i++) { let b = bin.charCodeAt(i); while (b) { c += b & 1; b >>= 1; } } } catch (e) { return 0; }
+    return c;
+  };
+
+  /* ---------------- winning them ---------------- */
+  TY.won = () => RC.data.trophies;
+  TY.stats = function () {
+    norm();
+    const w = RC.data.trophies;
+    const rows = TY.TROPHIES.map((t) => ({ id: t.id, tier: t.tier, name: t.name, cite: t.cite, at: w[t.id] || null, done: !!w[t.id] }));
+    const by = (tier) => rows.filter((r) => r.tier === tier);
+    return {
+      rows, total: rows.length, done: rows.filter((r) => r.done).length,
+      tiers: TY.TIERS.map((tier) => ({ tier, name: TY.TIERNAME[tier], done: by(tier).filter((r) => r.done).length, total: by(tier).length })),
+    };
+  };
+
+  const bump = (map, k) => { if (k) map[k] = (map[k] || 0) + 1; };
+
+  /** fold a finished drive into the tally, then award anything newly earned.
+      Returns the ids won on THIS drive, for the summary screen. */
+  TY.evaluate = function (sum) {
+    norm();
+    const r = RC.data, when = today(), cfg = sum.cfg || {}, T = r.tally;
+    bump(T.wx, sum.weather || cfg.weather);
+    bump(T.slot, cfg.slot);
+    bump(T.res, cfg.reserve);
+    bump(T.season, cfg.season);
+    bump(T.diff, cfg.difficulty);
+    // the two career questions the run log cannot answer, because a run row keeps neither
+    for (const it of items(sum.bush)) if (it && it.result === 'right' && it.id) T.bushRight[it.id] = (T.bushRight[it.id] || 0) + 1;
+    for (const sc of sum.scenes || []) if (sc && sc.watched && sc.type) T.scenesWatched[sc.type] = (T.scenesWatched[sc.type] || 0) + 1;
+    if (n(sum.photo && sum.photo.best && sum.photo.best.stars) >= 5) T.fiveStarPhotos++;
+    if (n(sum.penTotal) === 0 && n(sum.minutes) > 4) T.cleanDrives++;
+    T.vetCalls += items(sum.vet).length;
+    T.droneFlights += n(sum.drone && sum.drone.flights);
+    T.heliFlights += n(sum.heli && sum.heli.flights);
+    T.boatTrips += n(sum.boat && sum.boat.trips);
+    T.footScenes += items(sum.bush).length;
+    T.trapSpecies = Math.max(T.trapSpecies, n(sum.camtrap && sum.camtrap.species));
+
+    const ctx = { sum, r, stats: RC.stats(), life: GM.life || {} };
+    const got = [];
+    for (const t of TY.TROPHIES) {
+      if (r.trophies[t.id]) continue;
+      let hit = false;
+      // a trophy that throws must not take the drive summary down with it, and must not
+      // silently award itself either: a thrown test is a miss
+      try { hit = !!(t.drive ? t.drive(sum, ctx) : t.career ? t.career(ctx) : false); } catch (e) { hit = false; }
+      if (hit) { r.trophies[t.id] = when || 1; got.push(t.id); }
+    }
+    save();
+    return got;
+  };
+
+  /* ================================================================= the standings
+
+     A row is somebody's card, kept. Keyed by the name on it, lower-cased and trimmed, so a
+     second card from the same person REPLACES their row rather than giving them two — which is
+     the whole point, since the reason to send a second card is that the numbers moved.
+
+     A card with no name on it is a real case (the name field is optional and says so), and
+     several unnamed cards would otherwise collide into one row. Those get a key derived from
+     the payload instead: the date they started keeping count plus their species bitfield is
+     stable for one person across sends and different between two people in all but a contrived
+     tie. If it does tie, two unnamed strangers merge into one row — an acceptable failure for a
+     row the owner can see, rename by asking for a named card, or drop. */
+  const keyFor = function (p) {
+    const nm = String((p && p.n) || '').trim().toLowerCase();
+    if (nm) return 'n:' + nm;
+    return 'a:' + String((p && p.st) || '') + ':' + String((p && p.sp) || '').slice(0, 12);
+  };
+  TY.rosterKey = keyFor;
+
+  /** keep a received card. Returns 'added' | 'updated'. */
+  TY.keep = function (p) {
+    norm();
+    if (!p || typeof p.s !== 'number') return null;
+    const r = RC.data, k = keyFor(p);
+    const row = {
+      k, n: String(p.n || '').slice(0, 28), s: p.s, t: p.t, g: p.g || [],
+      d: p.d, km: (p.k || 0) / 10, m: p.m, pts: p.p, best: p.b, si: p.si, c: p.c,
+      st: p.st || '', tr: p.tr || '', th: p.th || '', h: p.h || '', at: today(),
+    };
+    const i = r.roster.findIndex((x) => x.k === k);
+    const how = i < 0 ? 'added' : 'updated';
+    if (i < 0) r.roster.push(row); else r.roster[i] = row;
+    // a standings table is for people you know; a hundred rows is a database, not a leaderboard
+    if (r.roster.length > 40) r.roster = r.roster.slice(-40);
+    save();
+    return how;
+  };
+  TY.drop = function (k) { norm(); const r = RC.data; const i = r.roster.findIndex((x) => x.k === k); if (i >= 0) { r.roster.splice(i, 1); save(); return true; } return false; };
+  TY.kept = function (p) { norm(); const k = keyFor(p); return RC.data.roster.some((x) => x.k === k); };
+
+  TY.SORTS = {
+    species: { label: 'Species', get: (r) => r.s },
+    best: { label: 'Best drive', get: (r) => r.best },
+    points: { label: 'Points', get: (r) => r.pts },
+    trophies: { label: 'Trophies', get: (r) => r.tro },
+    drives: { label: 'Drives', get: (r) => r.d },
+  };
+  TY.sort = 'species';
+
+  /** every row, you included, ranked. `you` is computed live rather than stored, so it is never
+      stale — the thing a leaderboard gets wrong most often is showing you yesterday's self. */
+  TY.standings = function (sortKey) {
+    norm();
+    const L = RC.stats(), r = RC.data;
+    const mine = {
+      k: '', you: true, n: (r.name || '').trim() || 'You', s: L.seen, t: L.total,
+      d: L.drives, km: L.km, m: L.minutes, pts: L.points, best: L.best, si: L.sightings, c: L.correct,
+      tro: TY.stats().done, troOf: TY.TROPHIES.length, troKnown: true, at: '',
+    };
+    const ours = TY.listHash();
+    const rows = r.roster.map((x) => Object.assign({}, x, {
+      you: false,
+      n: x.n || 'Unnamed',
+      // their trophy COUNT is readable whatever list they are on; which ones is not
+      tro: x.tr ? TY.countBits(x.tr) : 0,
+      troOf: x.th === ours ? TY.TROPHIES.length : null,
+      troKnown: !!x.tr,
+    }));
+    rows.push(mine);
+    const S = TY.SORTS[sortKey || TY.sort] || TY.SORTS.species;
+    // ties go to the one with more species, then alphabetically, so the order is stable between
+    // renders rather than depending on the order cards happened to arrive
+    rows.sort((a, b) => (S.get(b) || 0) - (S.get(a) || 0) || (b.s || 0) - (a.s || 0) || String(a.n).localeCompare(String(b.n)));
+    rows.forEach((x, i) => { x.place = i + 1; });
+    return rows;
+  };
+
+  /* ================================================================= drawing
+
+     Everything below renders INTO panels that other files own, by wrapping their render and
+     appending. No other file is edited for the UI, and the appended listeners are on the blocks
+     this file added, so nothing here can intercept a click meant for the panel underneath. */
+  const ORD = RC.ordinal || ((x) => x + 'th');
+  const medal = (tier) => '<span class="tro-m ' + tier + '" aria-hidden="true"></span>';
+
+  TY.cabinetHtml = function () {
+    const S = TY.stats();
+    let html = '<section id="tro-cabinet"><h3 class="lab">Trophies · ' + S.done + ' of ' + S.total + '</h3>'
+      + '<div class="stat">' + S.tiers.map((t) => '<div><b>' + t.done + ' / ' + t.total + '</b><span>' + t.name.toLowerCase() + '</span></div>').join('') + '</div>'
+      + RC.bar(S.done, S.total);
+    for (const tier of TY.TIERS) {
+      const rows = S.rows.filter((r) => r.tier === tier);
+      html += '<p class="recnames tro-h"><b>' + TY.TIERNAME[tier] + '</b></p><ul class="trolist">'
+        + rows.map((r) => '<li class="' + (r.done ? 'on' : 'off') + '">' + medal(tier)
+          + '<b>' + esc(r.name) + '</b>'
+          + (r.done ? '<span class="fine tro-at"> · won' + (r.at && r.at !== 1 ? ' ' + esc(r.at) : '') + '</span>' : '<span class="sr-only"> (not yet won)</span>')
+          + '<br><span class="fine">' + esc(r.cite) + '</span></li>').join('')
+        + '</ul>';
+    }
+    html += '<p class="fine">A trophy is won at the end of a drive and kept for good. Nothing takes one away.</p></section>';
+    return html;
+  };
+
+  TY.standingsHtml = function () {
+    const rows = TY.standings(), r = RC.data;
+    const S = TY.SORTS[TY.sort] || TY.SORTS.species;
+    let html = '<section id="tro-standings"><h3 class="lab">Standings</h3>';
+    if (!r.roster.length) {
+      html += '<p>Nobody else yet. When somebody sends you their record card, open the link and there is a button on it to <strong>keep</strong> them — from then on they are a row here and you can see where you sit.</p>'
+        + '<p class="fine">Nothing is uploaded and there is no account. A card is a link; keeping one copies the numbers out of that link onto this device.</p>'
+        + (LD.card ? '<div class="row"><button type="button" class="btn small" id="tro-mycard">Make a card to send</button></div>' : '')
+        + '</section>';
+      return html;
+    }
+    html += '<div class="row tro-sorts"><span class="fine">Rank by</span> '
+      + Object.keys(TY.SORTS).map((k) => '<button type="button" class="btn small' + (k === TY.sort ? ' on' : '') + '" data-sort="' + k + '"' + (k === TY.sort ? ' aria-current="true"' : '') + '>' + TY.SORTS[k].label + '</button>').join(' ')
+      + '</div>'
+      + '<div class="tro-scroll"><table class="ledger runs tro-table"><thead><tr><th scope="col">#</th><th scope="col">Who</th><th scope="col">Species</th><th scope="col">Trophies</th><th scope="col">' + esc(S.label) + '</th></tr></thead><tbody>'
+      + rows.map((x) => '<tr' + (x.you ? ' class="now"' : '') + '><td>' + x.place + '</td>'
+        + '<td>' + esc(x.n) + (x.you ? '' : '<span class="fine"> · kept ' + esc(x.at || '') + '</span>') + '</td>'
+        + '<td style="text-align:right">' + (x.s || 0) + '<span class="fine"> / ' + (x.t || 0) + '</span></td>'
+        + '<td style="text-align:right">' + (x.troKnown ? (x.tro || 0) + (x.troOf ? '<span class="fine"> / ' + x.troOf + '</span>' : '') : '<span class="fine">—</span>') + '</td>'
+        + '<td style="text-align:right"><b>' + (Math.round(S.get(x) || 0)).toLocaleString() + '</b></td></tr>').join('')
+      + '</tbody></table></div>'
+      + '<p class="fine">Your own row is worked out fresh every time this opens. Everyone else\u2019s is the card they sent, as it stood when you kept it \u2014 so a row only moves when they send a newer one. None of it is verified by anything, and the game does not pretend otherwise.</p>'
+      + '<div class="row">' + (LD.card ? '<button type="button" class="btn small" id="tro-mycard">Make a card to send</button>' : '')
+      + '<button type="button" class="btn small" id="tro-manage">Remove somebody</button></div><div id="tro-manage-box"></div></section>';
+    return html;
+  };
+
+  const manageHtml = function () {
+    const r = RC.data;
+    if (!r.roster.length) return '';
+    return '<div class="confirm"><p>Remove a row. This only clears the copy on this device; it does nothing to them.</p><ul class="trodrop">'
+      + r.roster.map((x) => '<li><span>' + esc(x.n || 'Unnamed') + ' <span class="fine">· ' + (x.s || 0) + ' species</span></span> <button type="button" class="btn small danger" data-drop="' + esc(x.k) + '">Remove</button></li>').join('')
+      + '</ul><div class="row"><button type="button" class="btn" id="tro-manage-done">Done</button></div></div>';
+  };
+
+  /* ---------------- the award moment ----------------
+     Won trophies appear at the TOP of the drive summary, above the lifetime block, because that
+     is the one screen a player is already reading when the drive ends. A toast as well, but the
+     toast is the lesser of the two: it expires, and the summary is what gets looked at. */
+  TY.summaryHtml = function (s) {
+    const got = (s.newTrophies || []).map((id) => TY.byId[id]).filter(Boolean);
+    if (!got.length) return '';
+    const g = got.slice().sort((a, b) => TY.TIERS.indexOf(a.tier) - TY.TIERS.indexOf(b.tier));
+    return '<section class="trowon"><h3 class="lab">' + (g.length === 1 ? 'A trophy' : g.length + ' trophies') + '</h3><ul class="trolist">'
+      + g.map((t) => '<li class="on">' + medal(t.tier) + '<b>' + esc(t.name) + '</b> <span class="fine">· ' + esc(TY.TIERNAME[t.tier].toLowerCase()) + '</span><br><span class="fine">' + esc(t.cite) + '</span></li>').join('')
+      + '</ul><div class="row"><button type="button" class="btn small" id="sum-trophies">See the cabinet</button></div></section>';
+  };
+
+  /* ================================================================= hooks */
+
+  // 1. the two sub-summaries a trophy needs that `GM.summarise` does not attach itself. Same
+  //    shape as the helicopter's hook in 92-heli.js: call the original, add, return.
+  const _summarise = GM.summarise;
+  GM.summarise = function (d, st, reason) {
+    const s = _summarise.call(GM, d, st, reason);
+    try { if (LD.tracks && LD.tracks.summary && !s.tracks) s.tracks = LD.tracks.summary(d); } catch (e) { s.tracks = null; }
+    try { if (LD.camtrap && LD.camtrap.summary && !s.camtrap) s.camtrap = LD.camtrap.summary(d); } catch (e) { s.camtrap = null; }
+    return s;
+  };
+
+  // 2. award at commit, after the record itself has folded the drive in — so a career trophy
+  //    that asks "have I now driven a hundred kilometres" counts this drive's kilometres too.
+  const _commit = RC.commit;
+  RC.commit = function (sum) {
+    const fresh = _commit.call(RC, sum);
+    try {
+      sum.newTrophies = TY.evaluate(sum);
+      if (sum.newTrophies.length && LD.ui && LD.ui.toast) {
+        const t = TY.byId[sum.newTrophies[0]];
+        LD.ui.toast(sum.newTrophies.length === 1 ? 'Trophy: ' + t.name : sum.newTrophies.length + ' trophies won, ' + t.name + ' among them', 'good', 7);
+      }
+    } catch (e) { sum.newTrophies = []; if (LD.debug) LD.debug.lastError = String(e); }
+    return fresh;
+  };
+
+  // 3. the drive summary: the award block goes ABOVE the lifetime block, which is what
+  //    `RC.summaryHtml` returns, so this prepends rather than appends.
+  const _summaryHtml = RC.summaryHtml;
+  RC.summaryHtml = function (s) {
+    let mine = '';
+    try { mine = TY.summaryHtml(s); } catch (e) { mine = ''; }
+    return mine + _summaryHtml.call(RC, s);
+  };
+
+  // 3b. the summary screen's "See the cabinet" button. `80-ui.js` wires its own buttons inside
+  //     `showSummary` and does not know about this one, so the listener is attached by wrapping
+  //     that call rather than by editing it.
+  if (LD.ui && LD.ui.showSummary) {
+    const _showSummary = LD.ui.showSummary;
+    LD.ui.showSummary = function (s) {
+      _showSummary.call(LD.ui, s);
+      const b = document.getElementById('sum-trophies');
+      if (b) b.addEventListener('click', () => { TY.scrollTo = 'tro-cabinet'; GM.openOverlay('record'); });
+    };
+  }
+
+  // 4. the record panel: cabinet and standings appended, with their own listener on the block
+  //    this file added. `RC.render` returns early on an empty record and writes a short note
+  //    instead — there is nothing to show a player who has never driven, so respect that.
+  const _render = RC.render;
+  RC.render = function (body) {
+    _render.call(RC, body);
+    const L = RC.stats();
+    if (!L.drives && !L.seen) return;
+    const host = document.createElement('div');
+    host.id = 'tro-host';
+    try { host.innerHTML = TY.cabinetHtml() + TY.standingsHtml(); } catch (e) { return; }
+    // before the "Clear my record" row, so the destructive button stays last on the panel
+    const clear = body.querySelector('.row .btn.danger');
+    const anchor = clear ? clear.closest('.row') : null;
+    if (anchor) body.insertBefore(host, anchor); else body.appendChild(host);
+    // arriving from the summary's "See the cabinet": put it on screen rather than leaving the
+    // player to scroll a long panel looking for the thing they just clicked towards
+    if (TY.scrollTo) {
+      const el = document.getElementById(TY.scrollTo);
+      TY.scrollTo = null;
+      if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'start' }); } catch (e) { el.scrollIntoView(); } }
+    }
+    host.addEventListener('click', (e) => {
+      const sortBtn = e.target.closest('[data-sort]');
+      if (sortBtn) { TY.sort = sortBtn.dataset.sort; RC.render(body); return; }
+      const drop = e.target.closest('[data-drop]');
+      if (drop) { TY.drop(drop.dataset.drop); RC.render(body); return; }
+      if (e.target.id === 'tro-mycard') { GM.openOverlay('card'); return; }
+      if (e.target.id === 'tro-manage') { const b = document.getElementById('tro-manage-box'); if (b) { b.innerHTML = manageHtml(); const f = b.querySelector('button'); if (f) f.focus(); } return; }
+      if (e.target.id === 'tro-manage-done') { const b = document.getElementById('tro-manage-box'); if (b) b.innerHTML = ''; const m = document.getElementById('tro-manage'); if (m) m.focus(); }
+    });
+  };
+
+  // 5. clearing the record clears the trophies and the standings with it. `RC.clear` rebuilds
+  //    RC.data from its own defaults, which know nothing about either, so re-normalise after.
+  const _clear = RC.clear;
+  RC.clear = function () { _clear.call(RC); norm(); save(); };
+
+  // 6. a received card gets a Keep button. `99-card.js` owns that panel and sets its own
+  //    listener on `body`; this adds a second listener on the block it appends, so the two do
+  //    not fight. Only on a card that is SOMEBODY ELSE'S — there is no sense keeping your own.
+  if (LD.card) {
+    const CD = LD.card;
+    const _cardRender = CD.render;
+    CD.render = function (body) {
+      _cardRender.call(CD, body);
+      const theirs = CD.received;
+      if (!theirs || theirs.damaged) return;
+      const host = document.createElement('div');
+      host.id = 'tro-keep';
+      const already = TY.kept(theirs);
+      const who = (theirs.n || '').trim();
+      host.innerHTML = '<section><h3 class="lab">Standings</h3>'
+        + '<p>' + (already
+          ? esc(who || 'This card\u2019s owner') + ' is already in your standings. Keeping it again replaces their row with these newer numbers.'
+          : 'Keep this card and ' + esc(who || 'they') + ' become' + (who ? 's' : '') + ' a row in your standings, next to your own, for as long as you want them there.')
+        + '</p><div class="row"><button type="button" class="btn" id="tro-keep-go">' + (already ? 'Update their row' : 'Keep this card') + '</button></div>'
+        + '<p class="fine">The numbers are copied out of the link onto this device. Nothing is sent anywhere, and nothing about them can be checked \u2014 a card is a link, and anybody can type into a link.</p></section>';
+      body.appendChild(host);
+      host.addEventListener('click', (e) => {
+        if (e.target.id !== 'tro-keep-go') return;
+        const how = TY.keep(theirs);
+        if (LD.ui && LD.ui.toast) LD.ui.toast(how === 'updated' ? 'Their row has been updated.' : 'Kept. They are in your standings now.', 'info', 4);
+        CD.received = null;
+        GM.openOverlay('record');
+      });
+    };
+  }
+
+  /* ---------------- test hooks ---------------- */
+  TY.debug = {
+    stats: () => TY.stats(), won: () => Object.assign({}, RC.data.trophies),
+    evaluate: (sum) => TY.evaluate(sum), tally: () => JSON.parse(JSON.stringify(RC.data.tally)),
+    roster: () => JSON.parse(JSON.stringify(RC.data.roster)),
+    standings: (k) => TY.standings(k), pack: TY.pack, unpack: TY.unpack, count: TY.countBits,
+    hash: TY.listHash, ids: TY.sortedIds, keep: TY.keep, drop: TY.drop, key: keyFor,
+    reset: () => { RC.data.trophies = {}; RC.data.tally = {}; RC.data.roster = []; norm(); save(); },
   };
 })();
 </script>
