@@ -283,7 +283,15 @@ button { font: inherit; color: inherit; }
 .tag--live  { background: rgba(26, 122, 140, .85); }
 .tag--soon  { background: rgba(255, 173, 54, .22); color: var(--dawn-amber); box-shadow: 0 0 0 1px rgba(255,173,54,.45) inset; }
 
-.pair { display: grid; gap: clamp(1.2rem, 2.6vw, 2rem); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+/* minmax(min(300px, 100%), 1fr), not minmax(300px, 1fr). A bare pixel minimum in an auto-fit
+   track CANNOT shrink below itself, so on a container narrower than the minimum the track keeps
+   its full width and the content hangs off the side of the page. Measured on the live site: at a
+   320px viewport the method list sat at exactly 320px -- flush, with nothing in hand -- and with
+   the browser's font size raised to 22px the gutter grew, the container fell to 265px, the track
+   stayed 300px and the list ran 8px off the right edge. The min() lets the track give way on a
+   screen that cannot hold it, and changes nothing at any width where it already fits. Five grids
+   on this page carried the same minimum, 270px to 320px; all five are written this way now. */
+.pair { display: grid; gap: clamp(1.2rem, 2.6vw, 2rem); grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 
 /* ---------- 9. Gallery ---------------------------------------------------- */
 .gallery { padding: clamp(3rem, 9vh, 7rem) 0; }
@@ -330,7 +338,7 @@ button { font: inherit; color: inherit; }
   text-align: center;
 }
 .about h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(1.9rem, 4vw, 2.9rem); line-height: 1.15; margin: 0 0 1.2rem; letter-spacing: 0; text-transform: none; }
-.about__grid { display: grid; gap: clamp(1.6rem, 4vw, 3.2rem); grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.about__grid { display: grid; gap: clamp(1.6rem, 4vw, 3.2rem); grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); }
 .about p { color: #22513d; }
 .about h3 { font-family: var(--serif); font-weight: 400; font-size: 1.3rem; color: var(--wps-blue); margin: 0 0 .5rem; }
 .note {
@@ -407,7 +415,7 @@ button { font: inherit; color: inherit; }
 
 .films {
   display: grid; gap: clamp(1.2rem, 2.6vw, 2rem);
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
 }
 .films__fallback {
   grid-column: 1 / -1; color: var(--text-dim); font-size: .92rem;
@@ -464,7 +472,7 @@ button { font: inherit; color: inherit; }
 /* ---------- 16. Watch footer -------------------------------------------- */
 .watch__foot {
   display: grid; gap: clamp(1.4rem, 4vw, 3rem);
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   margin-top: clamp(2rem, 6vh, 3.6rem);
   padding-top: clamp(1.6rem, 4vh, 2.4rem);
   border-top: 1px solid rgba(255,255,255,.1);
@@ -515,7 +523,7 @@ button { font: inherit; color: inherit; }
 .method__list {
   list-style: none; margin: 0; padding: 0;
   display: grid; gap: clamp(1.6rem, 4vw, 2.6rem);
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   counter-reset: m;
 }
 .method__list li {
