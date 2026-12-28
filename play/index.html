@@ -134,7 +134,12 @@ i.sci { font-style: italic; }
 .touch { --tb: min(3.6rem, calc((100vw - 48px - 1.2rem) / 5)); }
 .touch .pad.l { grid-template-columns: repeat(2, var(--tb)); }
 .touch .pad.r { grid-template-columns: repeat(3, var(--tb)); }
-.tbtn { height: 3.6rem; border-radius: 4px; border: 0; background: rgba(44,55,38,.82); color: #f1edda; font-family: var(--display); font-weight: 700; font-size: 1rem; letter-spacing: .04em; box-shadow: inset 0 0 0 2px rgba(241,237,218,.7); touch-action: none; -webkit-user-select: none; user-select: none; }
+/* The label has to fit the button the cap above actually produced, not the one it asked for:
+   at Larger text on a 375px screen the column lands at 60px and "Engine" wants 62, so it came
+   back clipped -- the same defect one layer down, caused by the fix for it. Tying the type to
+   the measured column settles both. min() leaves standard text alone (there --tb is 57.6px and
+   0.3 of that is over 1rem, so 1rem wins) and only steps in once the column is squeezed. */
+.tbtn { height: 3.6rem; border-radius: 4px; border: 0; background: rgba(44,55,38,.82); color: #f1edda; font-family: var(--display); font-weight: 700; font-size: min(1rem, calc(var(--tb, 3.6rem) * 0.3)); letter-spacing: .04em; box-shadow: inset 0 0 0 2px rgba(241,237,218,.7); touch-action: none; -webkit-user-select: none; user-select: none; }
 .tbtn.wide { grid-column: span 2; }
 .tbtn[aria-pressed="true"], .tbtn:active { background: #0b7c8f; }
 
