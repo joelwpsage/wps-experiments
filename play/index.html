@@ -510,6 +510,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .tro-table { min-width: 21rem; }
 .tro-table thead th { font-family: var(--display); font-weight: 600; color: var(--ink-2); font-size: .9rem; }
 .tro-table td:nth-child(2) { width: 99%; }
+/* `.ledger` only makes its LAST cell nowrap, so "44 / 79" in a middle column broke after the 44
+   and dropped the 79 to its own line — seen on the live build, not in any measurement. Every
+   number column here is nowrap, and the one being ranked on is the accent. */
+.tro-table .tro-n { text-align: right; white-space: nowrap; font-family: var(--display); font-weight: 600; }
+.tro-table thead .tro-n { font-weight: 600; }
+.tro-table .tro-n.rank { color: var(--accent); }
+.tro-table tr.now .tro-n.rank { color: var(--accent); }
 .trodrop { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
 .trodrop li { display: flex; gap: .6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 
@@ -27776,15 +27783,27 @@ void main(){
         + '</section>';
       return html;
     }
+    /* THE COLUMNS ARE BUILT, NOT FIXED. The first version drew Species, Trophies, and then the
+       column being ranked on -- so ranking by species printed "44 / 79" and then "44" again, two
+       columns apart. Every measurement in the suite passed it and one look did not. Species and
+       trophies are always shown, because they are who somebody IS; the ranking column is added
+       only when it is not already one of those two, and the ranked column is MARKED rather than
+       repeated. */
+    const cols = [
+      { k: 'species', label: 'Species', cell: (x) => (x.s || 0) + '<span class="fine"> / ' + (x.t || 0) + '</span>' },
+      { k: 'trophies', label: 'Trophies', cell: (x) => (x.troKnown ? (x.tro || 0) + (x.troOf ? '<span class="fine"> / ' + x.troOf + '</span>' : '') : '<span class="fine">\u2014</span>') },
+    ];
+    if (!cols.some((c) => c.k === TY.sort)) cols.push({ k: TY.sort, label: S.label, cell: (x) => (Math.round(S.get(x) || 0)).toLocaleString() });
     html += '<div class="row tro-sorts"><span class="fine">Rank by</span> '
       + Object.keys(TY.SORTS).map((k) => '<button type="button" class="btn small' + (k === TY.sort ? ' on' : '') + '" data-sort="' + k + '"' + (k === TY.sort ? ' aria-current="true"' : '') + '>' + TY.SORTS[k].label + '</button>').join(' ')
       + '</div>'
-      + '<div class="tro-scroll"><table class="ledger runs tro-table"><thead><tr><th scope="col">#</th><th scope="col">Who</th><th scope="col">Species</th><th scope="col">Trophies</th><th scope="col">' + esc(S.label) + '</th></tr></thead><tbody>'
+      + '<div class="tro-scroll"><table class="ledger runs tro-table"><thead><tr><th scope="col">#</th><th scope="col">Who</th>'
+      + cols.map((c) => '<th scope="col" class="tro-n' + (c.k === TY.sort ? ' rank' : '') + '"' + (c.k === TY.sort ? ' aria-sort="descending"' : '') + '>' + esc(c.label) + '</th>').join('')
+      + '</tr></thead><tbody>'
       + rows.map((x) => '<tr' + (x.you ? ' class="now"' : '') + '><td>' + x.place + '</td>'
-        + '<td>' + esc(x.n) + (x.you ? '' : '<span class="fine"> · kept ' + esc(x.at || '') + '</span>') + '</td>'
-        + '<td style="text-align:right">' + (x.s || 0) + '<span class="fine"> / ' + (x.t || 0) + '</span></td>'
-        + '<td style="text-align:right">' + (x.troKnown ? (x.tro || 0) + (x.troOf ? '<span class="fine"> / ' + x.troOf + '</span>' : '') : '<span class="fine">—</span>') + '</td>'
-        + '<td style="text-align:right"><b>' + (Math.round(S.get(x) || 0)).toLocaleString() + '</b></td></tr>').join('')
+        + '<td>' + esc(x.n) + (x.you ? '' : '<span class="fine"> \u00b7 kept ' + esc(x.at || '') + '</span>') + '</td>'
+        + cols.map((c) => '<td class="tro-n' + (c.k === TY.sort ? ' rank' : '') + '">' + (c.k === TY.sort ? '<b>' + c.cell(x) + '</b>' : c.cell(x)) + '</td>').join('')
+        + '</tr>').join('')
       + '</tbody></table></div>'
       + '<p class="fine">Your own row is worked out fresh every time this opens. Everyone else\u2019s is the card they sent, as it stood when you kept it \u2014 so a row only moves when they send a newer one. None of it is verified by anything, and the game does not pretend otherwise.</p>'
       + '<div class="row">' + (LD.card ? '<button type="button" class="btn small" id="tro-mycard">Make a card to send</button>' : '')
