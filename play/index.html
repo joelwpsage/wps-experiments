@@ -25970,12 +25970,30 @@ void main(){
 #warden th,#warden td{text-align:right;padding:.3rem .35rem;border-bottom:1px solid var(--line)}
 #warden th:first-child,#warden td:first-child{text-align:left}
 #warden td.win{font-weight:700;color:var(--good)}
-#warden .wd-time{grid-column:1;display:flex;gap:.6rem;align-items:center;padding:.45rem .8rem;border-top:1.5px solid var(--line);background:var(--paper)}
-#warden .wd-time input[type=range]{flex:1;accent-color:var(--accent)}
+/* flex-wrap, and a real basis on the slider. The row is Play, the clock, the night slider and a
+   hint; the first two are fixed and the hint is a constant 141px, so the slider -- the ONLY
+   flexible item and the main control in here -- absorbed every missing pixel. Measured: 4px wide
+   at 320, 44 at 360, 59 at 375, 98 at 414. Scrubbing a night with a 4px slider is not scrubbing.
+   Now it keeps 12rem and the hint drops to a second line when there is no room for it, which is
+   what the HUD button row in style.css had to be taught on the same day and for the same reason:
+   a nowrap flex row on a narrow screen takes it out of whatever is allowed to shrink. */
+#warden .wd-time{grid-column:1;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;padding:.45rem .8rem;border-top:1.5px solid var(--line);background:var(--paper)}
+#warden .wd-time input[type=range]{flex:1 1 12rem;min-width:8rem;accent-color:var(--accent)}
 #warden .wd-time .clk{font:700 1.35rem var(--display);min-width:3.6rem;text-align:center}
 #warden .wd-time .btn{min-height:2.2rem;padding:.25rem .7rem}
 #warden input[type=range].hd{width:100%}
-@media (max-width:820px){#warden{grid-template-columns:1fr;grid-template-rows:auto 55vh auto 1fr}#warden .wd-side{grid-row:4;grid-column:1;border-left:0;border-top:1.5px solid var(--line)}#warden .wd-time{grid-row:3}}
+/* The stacked layout is position:fixed, inset:0 -- exactly one viewport tall -- with a HARD 55vh
+   row for the map between two auto rows. Auto rows grow with the text size, nothing here shrinks
+   to compensate (a vh track is not flexible, and the 1fr below it can only go to zero), so once
+   the header and the time row grow past the remaining 45vh the side panel is a zero-height track
+   and its tab bar -- BUILD / RULES / TONIGHT / COMPARE, the way you change anything in here --
+   renders below the bottom edge with no way to reach it. Measured at Larger text: off screen at
+   320x568 and at 667x375 before any change today, and at 360x780 as well once the time row
+   started wrapping onto two lines.
+   overflow-y:auto is the guarantee: when it genuinely does not fit, it scrolls instead of
+   hiding the controls. At every size where it already fitted there is nothing to scroll and
+   nothing changes. The map row is minmax'd as well so it prefers 55vh rather than insisting. */
+@media (max-width:820px){#warden{grid-template-columns:1fr;grid-template-rows:auto minmax(6rem,55vh) auto minmax(min-content,1fr);overflow-y:auto}#warden .wd-side{grid-row:4;grid-column:1;border-left:0;border-top:1.5px solid var(--line)}#warden .wd-time{grid-row:3}}
 `;
   function buildDom() {
     if ($('warden')) return;
