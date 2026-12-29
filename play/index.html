@@ -562,6 +562,17 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); }
 #card-name:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 @media (max-width: 560px) { .cardwrap img { max-width: 100%; } }
+
+/* The channel (src/99-radio.js). A call is a block of somebody else's speech, so it is set as
+   speech: indented off a rule, not as a row in a table. The list lives at the bottom of the
+   Sightings log and the width is capped at a reading measure like the rest of the prose here. */
+.calls { list-style: none; margin: .4rem 0 0; padding: 0; }
+.calls li { border-left: 3px solid var(--accent); padding: .35rem 0 .45rem .6rem; margin-bottom: .5rem;
+  max-width: 62ch; }
+.calls .fine { display: block; margin: .15rem 0; }
+.calls .where { display: block; margin-top: .15rem; }
+.calls .ok { color: var(--good); }
+.calls .muted { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -3054,6 +3065,25 @@ void main(){
 /* ==== src/20-data-mammals.js — 36 Lowveld mammals: field-guide text, ecology, model specs ====
    The last three are deliberately small. Almost everything in a reserve is, and a game whose
    smallest mammal was a vervet was quietly teaching that the bush is made of large animals. */
+
+/* TWO ECO FLAGS THAT LOOK ALIKE AND ARE NOT THE SAME THING, because for a long time there was
+   only one and it was quietly doing both jobs.
+
+   `sensitive` is ECOLOGY: this animal takes disturbance badly. It raises flight pressure in
+   51-life.js and 50-wild.js, costs double under a spotlight in 91-spot.js, and weights the
+   disturbance penalty. It is true of the white rhino, the caracal, the serval, the brown hyena
+   and the Nile crocodile -- five shy animals, and nothing about any of them is a secret.
+
+   `confidential` is SECURITY: this animal's LOCATION is never written down where somebody else
+   could read it. It is true of the white rhino and the pangolin, the two species in this game
+   that are poached for what they are made of, and it is the whole reason a rhino sighting is
+   not plotted on your own map.
+
+   They were one flag until the radio went in (see src/99-radio.js), and the overlap hid two
+   real faults: logging a SERVAL printed "Rhino sightings are never plotted on the map", and the
+   PANGOLIN -- the most trafficked mammal on earth -- had its position plotted and shared like a
+   zebra's. One word in a data file was deciding both how shy an animal is and whether its
+   whereabouts are a secret. Ask of any flag whether it is answering one question or two. */
 'use strict';
 (function () {
   const LD = window.LD, U = LD.U, MD = LD.models, X = MD.X, css = MD.css;
@@ -3570,7 +3600,7 @@ void main(){
     age: { vis: 'obvious', text: 'Calves are much smaller with a short stub for a front horn and stay close to the cow.' },
     where: 'Short-grass areas with shade and water nearby. Rests in shade or wallows through the heat of the day.',
     similar: [['hippo', 'Hippo has no horns, a smooth pinkish-grey hide and an enormous square mouth.'], ['elephant', 'Elephant is taller with a trunk and large ears.'], ['buffalo', 'Buffalo is smaller and black with horns on top of the head.']],
-    eco: { ab: 1.0, hab: [0.7, 1, 0.2, 0.8, 0], water: 0.7, time: [1, 0.7, 1], season: [1, 1], act: 'grazer', wallow: 1.5, feed: 'graze', alert: 50, flee: 18, walk: 1.0, run: 9, juv: [0.5, 0.5], sensitive: true,
+    eco: { ab: 1.0, hab: [0.7, 1, 0.2, 0.8, 0], water: 0.7, time: [1, 0.7, 1], season: [1, 1], act: 'grazer', wallow: 1.5, feed: 'graze', alert: 50, flee: 18, walk: 1.0, run: 9, juv: [0.5, 0.5], sensitive: true, confidential: true,
       groups: [[3, ['f', 'a', 1, 1], ['?', 'j', 1, 1]], [3, ['m', 'a', 1, 1]], [1, ['?', 'a', 2, 3]]] },
     model: {
       base: { sh: 1.74, rump: 1.7, len: 2.6, chest: 1.15, belly: 1.1, wid: 1.06, bodySq: 2.5, gut: 0.05, neck: { len: 0.55, r0: 0.5, r1: 0.4, ang: -10, wf: 0.82 },
@@ -4136,7 +4166,7 @@ void main(){
     age: { vis: 'obvious', text: 'A youngster rides on the base of its mother\u2019s tail. On its own it is simply a smaller version, with paler, softer-edged scales.' },
     where: 'Woodland and open savanna with termites to eat, sheltering by day in old aardvark and porcupine burrows \u2014 it does not dig its own. Almost entirely nocturnal in summer, and rather more willing to move by day in the cold of winter.',
     similar: [['porcupine', 'Porcupine is the other low nocturnal animal of about this size, but its quills are long, loose and banded black-and-white, where a pangolin\u2019s scales lie flat against it like roof tiles.'], ['aardvark', 'Aardvark is far bigger, bare-skinned and pig-like, with enormous rabbit ears a pangolin does not have at all.']],
-    eco: { ab: 0, trap: 0.35, hab: [1, 0.8, 0.4, 0.2, 0.5], water: 0.05, time: [0.3, 0.02, 0.45], night: 1, season: [1, 1], act: 'jackal', alert: 18, flee: 6, walk: 0.5, run: 3, juv: [0.3, 0.5],
+    eco: { ab: 0, trap: 0.35, hab: [1, 0.8, 0.4, 0.2, 0.5], water: 0.05, time: [0.3, 0.02, 0.45], night: 1, season: [1, 1], act: 'jackal', alert: 18, flee: 6, walk: 0.5, run: 3, juv: [0.3, 0.5], confidential: true,
       groups: [[6, ['?', 'a', 1, 1]], [1, ['f', 'a', 1, 1], ['?', 'j', 1, 1]]] },
     model: {
       base: { sh: 0.22, rump: 0.235, len: 0.50, chest: 0.135, belly: 0.15, wid: 0.155, bodySq: 2.6,
@@ -8505,7 +8535,7 @@ void main(){
     if (!site && eco.act !== 'oxpecker') return null;
     const g = { id: nextId++, sp, eco, x: site ? site.x : 0, z: site ? site.z : 0, radius: 2, members: [], beh, behUntil: 0, tx: 0, tz: 0, heading: rng() * U.TAU,
       stress: 0, state: 'calm', crowdT: 0, lingerT: 0, fleeT: 0, disturbed: false, flushed: false, logged: false, result: null, deadline: 0, active: false, grass: null, kind: 'ground', host: null,
-      bornHour: cfg.hour, hinted: false, bestClarity: 0, alertedByPlayer: false, threatT: 0, arrival: !!opt.arrival, y: 0, alt: 0, circR: 0, circA: rng() * 6, sensitive: !!eco.sensitive };
+      bornHour: cfg.hour, hinted: false, bestClarity: 0, alertedByPlayer: false, threatT: 0, arrival: !!opt.arrival, y: 0, alt: 0, circR: 0, circA: rng() * 6, sensitive: !!eco.sensitive, confidential: !!eco.confidential };
     const mem = makeMembers(sp);
     for (const m of mem) g.members.push(newInd(sp, m));
     const sz = sizeOf(sp);
@@ -10655,6 +10685,7 @@ void main(){
     if (LD.beanimal) LD.beanimal.reset();
     if (LD.teleport) LD.teleport.reset();
     if (LD.guide) LD.guide.reset();
+    if (LD.radio) LD.radio.reset(d);
     if (LD.tracks) LD.tracks.reset();
     if (LD.danger) LD.danger.reset();
     if (LD.spot) LD.spot.reset();
@@ -10841,6 +10872,7 @@ void main(){
     if (LD.photo) LD.photo.update(dt);
     if (LD.vet) LD.vet.update(dt);
     if (LD.roadevents) LD.roadevents.update(dt);
+    if (LD.radio) LD.radio.update(dt);
     V.updateCamera(dt, inp, LD.settings);
     // The lamp hangs on `d.env` AFTER the camera has moved, not inside GM.envNow which runs before
     // it. Beam and camera are the same thing here, so a frame of lag would show as the pool of
@@ -11176,7 +11208,7 @@ void main(){
   GM.logTimeout = function (g, m, o) {
     const d = GM.drive;
     g.logged = true; g.pendingId = false;
-    const e = { n: d.entries.length + 1, hour: d.hour, id: g.sp.id, guess: null, level: 'timeout', pts: { species: 0, first: 0, rarity: 0, sex: 0, age: 0, beh: 0, ethics: 0, speed: 0, total: 0 }, details: null, dist: o ? o.dist : g.dist, hab: W.habAt(g.x, g.z), act: m.act, photo: o ? o.photo : null, bonuses: [], size: g.members.length, sex: m.sex, age: m.age, pos: g.sensitive ? null : { x: g.x, z: g.z } };
+    const e = { n: d.entries.length + 1, hour: d.hour, id: g.sp.id, guess: null, level: 'timeout', pts: { species: 0, first: 0, rarity: 0, sex: 0, age: 0, beh: 0, ethics: 0, speed: 0, total: 0 }, details: null, dist: o ? o.dist : g.dist, hab: W.habAt(g.x, g.z), act: m.act, photo: o ? o.photo : null, bonuses: [], size: g.members.length, sex: m.sex, age: m.age, pos: g.confidential ? null : { x: g.x, z: g.z } };
     d.entries.push(e);
     LD.ui.toast('Out of time. It was ' + article(g.sp.name) + ' ' + g.sp.name.toLowerCase() + '. Open your sightings log to review it.', 'warn', 6);
   };
@@ -11205,7 +11237,8 @@ void main(){
     if (!o) return null;
     const e = GM.evaluate(o, ans, { mult: GM.DIFFS[GM.cfg.difficulty].mult, first: !d.seen[o.g.sp.id], challenge: GM.cfg.mode === 'challenge', remaining: Math.max(0, o.deadline - d.elapsed) });
     e.n = d.entries.length + 1; e.hour = d.hour; e.photo = o.photo; e.weather = d.weather;
-    e.pos = o.g.sensitive ? null : { x: o.g.x, z: o.g.z };
+    // `confidential`, not `sensitive`: a serval is shy, a rhino is a secret. See 20-data-mammals.js.
+    e.pos = o.g.confidential ? null : { x: o.g.x, z: o.g.z };
     d.entries.push(e);
     d.score += e.pts.total;
     // Found by ear: heard it, turned, found it, and called it right, with no bearing given.
@@ -11221,6 +11254,7 @@ void main(){
     if (e.level === 'species') { d.seen[e.id] = (d.seen[e.id] || 0) + 1; GM.life[e.id] = (GM.life[e.id] || 0) + 1; LD.store.set('life', GM.life); }
     d.lastEntry = e;
     if (LD.guide) LD.guide.onSighting(e);
+    if (LD.radio) LD.radio.onSighting(e);
     GM.overlay = 'feedback';
     LD.ui.showOverlay('feedback');
     return e;
@@ -11316,7 +11350,16 @@ void main(){
     const bush = LD.danger ? LD.danger.summary(d) : null;
     const road = LD.roadevents ? LD.roadevents.summary(d) : { pts: 0, items: [] };
     const earPts = d.earPts || 0;
-    const total = idPts + detPts + ethPts + steady + clean + photo.pts + scenePts + earPts + vet.pts + road.pts + (bush ? bush.pts : 0) - penTotal;
+    const guideS = LD.guide ? LD.guide.summary(d) : null;
+    const radioS = LD.radio ? LD.radio.summary(d) : null;
+    /* The HUD score and the summary total used to disagree, and the leopard was the proof:
+       86-guide.js adds its bonus straight to `d.score`, which is what the HUD shows, and this
+       line rebuilt the total out of components and left `guidePts` out of the list. Find the
+       leopard Sipho calls in -- the single biggest bonus in the game -- and the points were on
+       screen all drive and gone from the final card. Every bonus that reaches `d.score` has to
+       be named here too, radio included. */
+    const total = idPts + detPts + ethPts + steady + clean + photo.pts + scenePts + earPts + vet.pts + road.pts
+      + (bush ? bush.pts : 0) + (guideS ? guideS.pts : 0) + (radioS ? radioS.pts : 0) - penTotal;
     const species = {}; for (const e of en) if (e.level === 'species') species[e.id] = (species[e.id] || 0) + 1;
     const ids = Object.keys(species);
     const conduct = stars >= 4.5 ? 'Exemplary' : stars >= 3.5 ? 'Considerate' : stars >= 2.5 ? 'Needs care' : stars >= 1.5 ? 'Careless' : 'Harmful';
@@ -11330,7 +11373,7 @@ void main(){
     const detailTried = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].guess !== null ? 1 : 0), 0) : 0));
     const detailRight = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].verdict === 'correct' || e.details[k].verdict === 'goodcall' ? 1 : 0), 0) : 0));
     return {
-      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: LD.guide ? LD.guide.summary(d) : null, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
+      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
       correct: count((e) => e.level === 'species'), partial: count((e) => e.level === 'genus' || e.level === 'family'), wrong: count((e) => e.level === 'wrong' || e.level === 'none'), timeouts: count((e) => e.level === 'timeout'),
       mammals: ids.filter((i) => LD.speciesById[i].group === 'mammal').length, birds: ids.filter((i) => LD.speciesById[i].group === 'bird').length, reptiles: ids.filter((i) => LD.speciesById[i].group === 'reptile').length, speciesIds: ids,
       detailTried, detailRight, km: st.dist / 1000, avgKmh: st.moving > 1 ? (st.dist / st.moving) * 3.6 : 0, maxKmh: st.maxSpeed, stoppedMin: st.stopped / 60, steadyFrac, minutes: d.elapsed / 60,
@@ -14077,8 +14120,14 @@ void main(){
         + (e.details ? '<tr><td>Details (sex, age, behaviour)</td><td class="' + cls(e.pts.sex + e.pts.age + e.pts.beh) + '">' + sgn(e.pts.sex + e.pts.age + e.pts.beh) + '</td></tr>' : '')
         + '<tr class="sum"><td>Total</td><td class="' + cls(e.pts.total) + '">' + sgn(e.pts.total) + '</td></tr></tbody></table></section>';
     }
-    if (!e.pos && LD.speciesById[e.id].eco.sensitive) html += '<p class="fine">Location withheld. Rhino sightings are never plotted on the map or shared with a position.</p>';
+    if (!e.pos && LD.speciesById[e.id].eco.confidential) html += '<p class="fine">Location withheld. '
+      + esc(LD.speciesById[e.id].name) + ' sightings are never plotted on the map, put on the radio, or shared with a position \u2014 '
+      + 'this is one of the two animals here that is poached for what it is made of.</p>';
     if (LD.wildfilm) html += LD.wildfilm.html(e);
+    // The radio button sits with the other things you can do about this sighting. For rhino and
+    // pangolin it is offered too, and it is WRONG to press -- the reason is printed two lines
+    // above it. A lesson you can only read is not one you can get wrong, and this one matters.
+    if (LD.radio) html += '<div class="row">' + LD.radio.offerHtml(e) + '</div>';
     if (!compact) html += '<div class="row"><button type="button" class="btn primary" data-fb="go" data-autofocus>Continue the drive</button><button type="button" class="btn" data-fb="guide" data-sp="' + e.id + '">Open in field guide</button>'
       + (LD.beanimal ? LD.beanimal.offerHtml(e.id) : '') + '</div>';
     else html += '<div class="row"><button type="button" class="btn small" data-fb="guide" data-sp="' + e.id + '">Open in field guide</button></div>';
@@ -14093,6 +14142,13 @@ void main(){
       if (b.dataset.fb === 'go') GM.closeOverlay();
       else if (b.dataset.fb === 'guide') { UI.guide = UI.guide || {}; UI.guide.sel = b.dataset.sp; UI.guide.fromId = false; GM.openOverlay('guide'); }
       else if (b.dataset.fb === 'be') { GM.closeOverlay(); LD.beanimal.start(b.dataset.sp); }
+    });
+    root.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-radio]'); if (!b || !LD.radio) return;
+      const e = GM.drive && GM.drive.lastEntry;
+      if (!e || e.id !== b.dataset.radio) return;
+      LD.radio.share(e);
+      b.parentNode.innerHTML = LD.radio.offerHtml(e);
     });
   }
 
@@ -14311,8 +14367,8 @@ void main(){
     const dirOf = (h) => dirs[((Math.round(h / (Math.PI / 4)) % 8) + 8) % 8];
     body.innerHTML = '<p>You are on <strong>' + esc(q ? V.roadName + ' (' + V.roadCode + ')' : 'open ground, off the road') + '</strong>, facing ' + dirOf(V.heading) + '. ' + esc(nearest.name) + ' is ' + Math.round(nd / 10) * 10 + ' m to the ' + dirOf(U.headingTo(nearest.x - V.x, nearest.z - V.z)) + '.</p>'
       + '<div class="mapwrap"><canvas id="map-c" width="' + MS + '" height="' + MS + '" role="img" aria-label="Map of the reserve showing roads, the river, waterholes, habitats, your position and your logged sightings"></canvas></div>'
-      + '<div class="legend"><span><i style="background:rgb(199,211,164)"></i>Woodland (dotted)</span><span><i style="background:rgb(233,222,166)"></i>Open grassland (dashes)</span><span><i style="background:rgb(150,188,138)"></i>Riverine (hatched)</span><span><i style="background:rgb(217,198,160)"></i>Waterhole surrounds</span><span><i style="background:rgb(96,158,196)"></i>Water</span><span><i style="background:#f3efe0"></i>Tar road, 50 km/h</span><span><i style="background:#d9a868"></i>Gravel road, 40 km/h (dashed)</span><span><i style="background:rgb(42,48,44)"></i>Helipad</span></div>'
-      + '<p class="fine">Each marker is the animal you logged, drawn where you logged it, numbered to match the list below. A green border is a correct identification, amber is partial credit, red with a cross is a miss. Rhino sightings are never plotted.</p>'
+      + '<div class="legend"><span><i style="background:rgb(199,211,164)"></i>Woodland (dotted)</span><span><i style="background:rgb(233,222,166)"></i>Open grassland (dashes)</span><span><i style="background:rgb(150,188,138)"></i>Riverine (hatched)</span><span><i style="background:rgb(217,198,160)"></i>Waterhole surrounds</span><span><i style="background:rgb(96,158,196)"></i>Water</span><span><i style="background:#f3efe0"></i>Tar road, 50 km/h</span><span><i style="background:#d9a868"></i>Gravel road, 40 km/h (dashed)</span><span><i style="background:rgb(42,48,44)"></i>Helipad</span><span><i style="background:rgb(176,112,24)"></i>Radio call — ring where it was called, dot where it is now; a solid line once you have answered it</span></div>'
+      + '<p class="fine">Each marker is the animal you logged, drawn where you logged it, numbered to match the list below. A green border is a correct identification, amber is partial credit, red with a cross is a miss. Rhino and pangolin sightings are never plotted.</p>'
       + placesHtml()
       + (d.entries.length ? '<section><h3>Sightings by number</h3><ol class="chips">' + d.entries.map((e) => '<li class="chip">' + e.n + ' · ' + esc(LD.speciesById[e.id].name) + (e.pos ? '' : ' (position withheld)') + '</li>').join('') + '</ol></section>' : '');
     const c = $('map-c'), x = c.getContext('2d');
@@ -14329,6 +14385,32 @@ void main(){
       // only by colour -- the rest of this map already takes that care and so should this
       if (pl.foot) { x.beginPath(); x.arc(px, pz, 10.5, 0, U.TAU); x.lineWidth = 1.6; x.stroke(); }
       x.restore();
+    }
+    /* Radio calls. A call is drawn TWICE -- a hollow ring where it was called and a filled dot
+       where the animal has drifted to since, joined by a dashed line -- because the gap between
+       those two is the only thing the player has to learn from it. One marker would make a call
+       look like a pin on a map, which is exactly the wrong idea of what somebody said on a radio
+       four minutes ago. */
+    if (LD.radio) {
+      for (const c of LD.radio.calls) {
+        if (c.state === 'lost') continue;
+        const to = c.plantedAt || LD.radio.driftedTo(c, d.elapsed);
+        const ax = mx(c.x), az = mz(c.z), bx2 = mx(to.x), bz2 = mz(to.z);
+        /* A call you have answered differs by the LINE, not by its colour. The first version
+           drew it green -- and a walk-to place on this map is already a green filled circle
+           with a ring, so on the screenshot an answered call and a place you can get out at
+           were the same mark. Dashed means still out there; solid means you got to it. */
+        const col = 'rgba(176,112,24,0.95)';
+        x.save();
+        if (c.state !== 'onto') x.setLineDash([5, 4]);
+        x.lineWidth = 2; x.strokeStyle = col;
+        x.beginPath(); x.moveTo(ax, az); x.lineTo(bx2, bz2); x.stroke();
+        x.setLineDash([]);
+        x.beginPath(); x.arc(ax, az, 7, 0, U.TAU); x.lineWidth = 2.5; x.stroke();
+        x.beginPath(); x.arc(bx2, bz2, 6, 0, U.TAU); x.fillStyle = col; x.fill();
+        x.lineWidth = 1.6; x.strokeStyle = 'rgba(244,241,227,0.95)'; x.stroke();
+        x.restore();
+      }
     }
     // Each sighting is the animal itself, drawn from the same model that is standing out there,
     // rather than a numbered dot. A map of a morning's drive should look like what you saw.
@@ -14392,6 +14474,8 @@ void main(){
       body.insertAdjacentHTML('afterbegin', album);
       body.querySelector('.ph-album').addEventListener('click', (e) => { const b = e.target.closest('[data-photo]'); if (b) LD.photo.openPhoto(+b.dataset.photo); });
     }
+    // the channel goes at the BOTTOM: it is other people's morning, under your own
+    if (LD.radio) body.insertAdjacentHTML('beforeend', LD.radio.html());
   }
   function renderSightings(body) {
     $('sheet-title').textContent = 'Sightings log';
@@ -14521,6 +14605,8 @@ void main(){
       + (s.vet && s.vet.pts ? '<tr><td>Conservation: ' + s.vet.items.map((q) => q.title.toLowerCase() + (q.reported ? ' (reported)' : '') + (q.watched ? ' (watched)' : '')).join('; ') + '</td><td class="' + cls(s.vet.pts) + '">' + sgn(s.vet.pts) + '</td></tr>' : '')
       + (s.road && s.road.items.length ? '<tr><td>On the roads: ' + s.road.items.map((q) => esc(q.name.toLowerCase()) + (q.road ? ' on the ' + esc(q.road) : '') + (q.ok ? '' : ' (missed)')).join('; ') + '</td><td class="' + cls(s.road.pts) + '">' + sgn(s.road.pts) + '</td></tr>' : '')
       + (s.guide && s.guide.pts ? '<tr><td>' + (s.guide.leopard ? 'Found the leopard' : 'Called in by ' + LD.guide.NAME) + '</td><td class="' + cls(s.guide.pts) + '">' + sgn(s.guide.pts) + '</td></tr>' : '')
+      + (s.radio && (s.radio.pts || s.radio.onto || s.radio.shared) ? '<tr><td>On the channel: ' + [s.radio.onto ? s.radio.onto + ' call' + (s.radio.onto === 1 ? '' : 's') + ' answered' : '', s.radio.shared ? s.radio.shared + ' of yours put out' : ''].filter(Boolean).join('; ') + '</td><td class="' + cls(s.radio.pts) + '">' + sgn(s.radio.pts) + '</td></tr>' : '')
+      + (s.radio && s.radio.leaked ? '<tr><td>Put a protected species on an open radio channel</td><td>control stopped it</td></tr>' : '')
       + (s.lodge ? '<tr><td>Lunch at ' + s.lodge.name + '</td><td class="' + cls(s.lodge.pts) + '">' + sgn(s.lodge.pts) + '</td></tr>' : '')
       + (s.bush && s.bush.items.length ? '<tr><td>On foot: ' + s.bush.items.map((q) => q.title.toLowerCase()).join('; ') + '</td><td class="' + cls(s.bush.pts) + '">' + sgn(s.bush.pts) + '</td></tr>' : '')
       + (s.boat ? '<tr><td>Boat: ' + s.boat.km.toFixed(1) + ' km on the dam, '
@@ -27701,6 +27787,374 @@ void main(){
     hook: () => CD.hook || null,
   };
 })();
+/**
+ * src/99-radio.js — the channel: the other guides, and the one thing that never goes on it.
+ *
+ * WHY THIS EXISTS
+ * Until now you were the only vehicle in the reserve. Sipho sat beside you, and nobody else
+ * existed: no other guides, no other game viewers, nothing coming the other way with its own
+ * morning behind it. A real reserve is not like that, and the thing that makes it not like that
+ * is a single VHF channel that every vehicle is listening to. Half of what a guide knows on any
+ * given morning he knows because somebody else said it out loud.
+ *
+ * WHAT IT ADDS
+ * Other guides call in sightings. A call is a CALL SIGN, a SPECIES, a PLACE and a TIME, and the
+ * whole of its usefulness is in those last two: the animal is really there, and by the time you
+ * get there it has MOVED, further the longer you took. You can drive to it or ignore it. You can
+ * put your own sightings on the channel, which is what a guide is expected to do.
+ *
+ * THE LESSON IT IS ACTUALLY FOR
+ * You do not put rhino on the radio. Not the species, not the place, not "we're with something
+ * good at the pan". A game-reserve radio channel is an open broadcast: it reaches every vehicle,
+ * every handset, and anyone sitting outside the fence with a scanner, and rhino poaching in
+ * South Africa has repeatedly been found to run on information that came from inside. The same
+ * goes for pangolin, which is the most trafficked mammal on earth. Everything else on the
+ * channel is a courtesy. These two are a security decision, and the game lets you make it
+ * wrongly and then tells you, because being told is the point.
+ *
+ * AND IT COULD NOT BE BUILT UNTIL A FLAG WAS SPLIT IN TWO
+ * The game had one word, `eco.sensitive`, and it was answering two different questions: "does
+ * this animal take disturbance badly" (which drives flight distance and the cost of a spotlight)
+ * and "is this animal's location a secret". They overlap on the white rhino and nowhere else, so
+ * for months a SERVAL sighting printed "Rhino sightings are never plotted on the map", and the
+ * PANGOLIN had its position plotted and shared like a zebra's. There is now `eco.confidential`,
+ * and this module is the only thing in the game that would have made the difference obvious.
+ * See the note at the top of src/20-data-mammals.js.
+ */
+'use strict';
+(function () {
+  const LD = window.LD, U = LD.U, W = LD.world, GM = LD.game, V = LD.veh, WL = LD.wild;
+  const RD = LD.radio = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------------- the numbers ---------------- */
+  RD.FIRST = 70;              // seconds into a drive before the channel first speaks
+  RD.GAP = [115, 200];        // seconds between calls, drawn from the drive's own seed
+  RD.LIFE = 330;              // a call is worth driving to for five and a half minutes
+  RD.ARRIVE = 320;            // get this close and the animal is really put on the ground
+  RD.CREDIT = 420;            // name the species within this of where it has drifted to -> you got onto it
+  RD.DRIFT = 0.42;            // m/s it wanders off the called spot: about 25 m a minute
+  RD.PTS = 70;                // for getting onto somebody else's call
+  RD.SHARE = 35;              // for putting one of yours on the channel
+  RD.CUTOFF_AFTER = 2;        // the control-room beat fires after this many ordinary calls
+
+  /* The other vehicles. Call signs are the reserve's own numbering, which is how they are used
+     on a real channel -- the guide says the vehicle, then his name, then what he has. */
+  RD.GUIDES = [
+    { sign: 'One-Four', name: 'Themba' },
+    { sign: 'Two-Two', name: 'Nandi' },
+    { sign: 'Three-One', name: 'Pieter' },
+    { sign: 'Five-Six', name: 'Lerato' },
+  ];
+
+  /* What is worth the channel. A guide does not radio impala -- there are impala everywhere and
+     saying so wastes everybody's morning. He radios what another vehicle would turn round for:
+     the big dangerous ones, and whatever is genuinely scarce.
+     The first version of this took `rare` OR `uncommon`, and the test printed the result: it was
+     calling in DUIKER, SCRUB HARE, NYALA and DWARF MONGOOSE, all of which are roadside animals
+     you drive past. `uncommon` in this game's field guide means "you will not see one every
+     drive", which is not the same question as "would you pick up a radio about it". */
+  const ALWAYS = ['elephant', 'buffalo', 'lion', 'leopard', 'cheetah', 'wilddog', 'hippo', 'hyena'];
+
+  /** every species on this reserve that may be spoken about on an open channel */
+  RD.callable = function (mapId) {
+    const RS = LD.reserve;
+    const roster = RS ? RS.rosterOf(mapId) : (LD.SPECIES || []).map((s) => s.id);
+    return roster.filter((id) => {
+      const sp = LD.speciesById[id];
+      if (!sp || !sp.eco) return false;
+      if (sp.eco.confidential) return false;                 // the whole point of this module
+      if (ALWAYS.indexOf(id) >= 0) return true;
+      return sp.group === 'mammal' && sp.rarity === 'rare';
+    });
+  };
+  /* How much of this species is awake at the hour the drive is at, on the same four bands the
+     live population is drawn from -- so the channel cannot call in an AARDVARK at midday, which
+     is the sort of thing that quietly tells a player the game does not know what an aardvark is.
+     Falls back to the whole list rather than going silent if the hour leaves nothing. */
+  RD.awake = function (sp) {
+    const d = GM.drive;
+    if (!d || !WL.bands) return 1;
+    const b = WL.bands(d.hour, GM.cfg.season, d.weather), t = sp.eco.time;
+    return t[0] * b[0] + t[1] * b[1] + t[2] * b[2] + WL.nightOf(sp) * (b[3] || 0);
+  };
+  RD.AWAKE_FLOOR = 0.25;
+  RD.callableNow = function () {
+    const all = RD.callable();
+    const now = all.filter((id) => RD.awake(LD.speciesById[id]) >= RD.AWAKE_FLOOR);
+    return now.length ? now : all;
+  };
+  /** the two that never go out, named, so a test and a panel can both ask */
+  RD.confidential = function (mapId) {
+    const RS = LD.reserve;
+    const roster = RS ? RS.rosterOf(mapId) : (LD.SPECIES || []).map((s) => s.id);
+    return roster.filter((id) => { const sp = LD.speciesById[id]; return !!(sp && sp.eco && sp.eco.confidential); });
+  };
+
+  /* ---------------- where a call is ---------------- */
+  const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  const dirOf = (a) => DIRS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+  RD.bearing = (x, z, tx, tz) => dirOf(U.headingTo(tx - x, tz - z));
+
+  /** the road nearest a point, by name, so a call can say which road it is on */
+  function roadAt(x, z) {
+    let best = null, bd = 1e12, road = null;
+    for (const r of W.roads) { const n = LD.P.nearest(r.pts, x, z); if (n && n.d < bd) { bd = n.d; best = n; road = r; } }
+    return road ? { road, name: road.name, code: road.code, x: best.x, z: best.z, d: bd } : null;
+  }
+  /** the named junction, place or waterhole nearest a point */
+  function landmarkAt(x, z) {
+    let best = null, bd = 1e12;
+    const take = (n, nx, nz) => { const d = U.dist(x, z, nx, nz); if (d < bd) { bd = d; best = { name: n, x: nx, z: nz, d }; } };
+    for (const id in W.MAP.nodes) { const n = W.MAP.nodes[id]; take(n.name, n.x, n.z); }
+    for (const p of (W.MAP.places || [])) take(p.name, p.x, p.z);
+    for (const wh of (W.MAP.waterholes || [])) if (wh.name) take(wh.name, wh.x, wh.z);
+    return best;
+  }
+  /**
+   * Somewhere a guide could plausibly be: ON a road, far enough away to be a drive and near
+   * enough to be worth it, and inside the fence. Returns null rather than guessing when the
+   * reserve offers nothing in range -- a call with no place in it is not a call.
+   */
+  RD.pickSpot = function (fx, fz, rnd) {
+    const cand = [];
+    for (const r of W.roads) {
+      for (let i = 2; i < r.pts.length - 2; i += 3) {
+        const p = r.pts[i];
+        const d = U.dist(fx, fz, p.x, p.z);
+        if (d < 420 || d > 1700) continue;
+        if (!W.inBounds(p.x, p.z, 40)) continue;
+        cand.push({ x: p.x, z: p.z, road: r, d });
+      }
+    }
+    if (!cand.length) return null;
+    const pick = cand[Math.floor(rnd() * cand.length) % cand.length];
+    // step off the road a little, the way an animal actually stands
+    const off = 18 + rnd() * 45, a = rnd() * U.TAU;
+    const x = pick.x + Math.cos(a) * off, z = pick.z + Math.sin(a) * off;
+    const lm = landmarkAt(x, z);
+    return { x, z, roadName: pick.road.name, roadCode: pick.road.code, lm };
+  };
+
+  /** where a call's animal is NOW, given how long ago it was called */
+  RD.driftedTo = function (c, elapsed) {
+    const age = Math.max(0, elapsed - c.at);
+    const r = Math.min(age, RD.LIFE) * RD.DRIFT;
+    return { x: c.x + Math.cos(c.driftA) * r, z: c.z + Math.sin(c.driftA) * r, moved: r };
+  };
+
+  /* ---------------- the words ---------------- */
+  function callText(c) {
+    const sp = LD.speciesById[c.spId];
+    const where = c.lm
+      ? 'on the ' + c.roadName + ', about ' + (Math.round(c.lm.d / 50) * 50 || 50) + ' m ' + RD.bearing(c.lm.x, c.lm.z, c.x, c.z) + ' of ' + c.lm.name
+      : 'on the ' + c.roadName;
+    return c.sign + ' for the channel, ' + c.who + '. We are with ' + c.phrase + ' ' + where + '. ' + c.doing;
+  }
+  /* "a aardvark". The fallback phrase was 'a ' + the species name, and the first screenshot of
+     the channel had Nandi calling in "a aardvark on the Koppie Road". The callable list is
+     mostly consonants, which is exactly why it survived being written. */
+  const an = (w) => ('aeiou'.indexOf(String(w).charAt(0).toLowerCase()) >= 0 ? 'an ' : 'a ') + w;
+  const PHRASE = {
+    elephant: 'a breeding herd of elephant', buffalo: 'a herd of buffalo', lion: 'a pride of lion',
+    leopard: 'a leopard', cheetah: 'a cheetah', wilddog: 'a pack of wild dog', giraffe: 'giraffe',
+    hippo: 'hippo out of the water', hyena: 'hyena',
+  };
+  const DOING = [
+    'They are settled and feeding.', 'Moving, but slowly.', 'Lying up in the shade.',
+    'Out in the open, good light on them.', 'Crossing the road now.', 'They have been here since first light.',
+  ];
+
+  /* ---------------- per drive ---------------- */
+  RD.reset = function (d) {
+    RD.calls = [];
+    RD.n = 0;
+    RD.nextAt = RD.FIRST;
+    RD.cutoffDone = false;
+    RD.rnd = U.rng(((d && d.seed) || 1) + 733);
+    if (d) d.radio = { onto: 0, shared: 0, missed: 0, leaked: 0, heard: 0, pts: 0, items: [] };
+  };
+  RD.reset(null);
+
+  /** make one call from another vehicle, or return null if the reserve cannot supply one */
+  RD.makeCall = function (d) {
+    const ids = RD.callableNow();
+    if (!ids.length) return null;
+    const spot = RD.pickSpot(V.x, V.z, RD.rnd);
+    if (!spot) return null;
+    const spId = ids[Math.floor(RD.rnd() * ids.length) % ids.length];
+    const g = RD.GUIDES[Math.floor(RD.rnd() * RD.GUIDES.length) % RD.GUIDES.length];
+    const sp = LD.speciesById[spId];
+    const c = {
+      n: ++RD.n, spId, sign: g.sign, who: g.name, x: spot.x, z: spot.z,
+      roadName: spot.roadName, roadCode: spot.roadCode, lm: spot.lm,
+      at: d.elapsed, hour: d.hour, state: 'open', planted: false,
+      driftA: RD.rnd() * U.TAU,
+      phrase: PHRASE[spId] || (sp.rarity === 'rare' ? an(sp.name.toLowerCase()) : sp.name.toLowerCase()),
+      doing: DOING[Math.floor(RD.rnd() * DOING.length) % DOING.length],
+    };
+    c.text = callText(c);
+    return c;
+  };
+
+  RD.update = function (dt) {
+    const d = GM.drive;
+    if (!d || !d.radio || GM.state !== 'drive') return;
+    // the one beat that is not a sighting: somebody starts to say the wrong thing out loud
+    if (!RD.cutoffDone && RD.n >= RD.CUTOFF_AFTER && d.elapsed > RD.nextAt - 25) { cutoff(d); return; }
+    if (d.elapsed < RD.nextAt) { ageCalls(d); return; }
+    const c = RD.makeCall(d);
+    RD.nextAt = d.elapsed + RD.GAP[0] + RD.rnd() * (RD.GAP[1] - RD.GAP[0]);
+    if (!c) return;
+    RD.calls.push(c);
+    d.radio.heard++;
+    LD.ui.toast('Radio \u2014 ' + c.text, 'info', 9);
+    if (LD.sound && LD.sound.radio) LD.sound.radio();
+    ageCalls(d);
+  };
+
+  /* An animal is only put on the ground when somebody could see it. Spawning it at the moment of
+     the call would mean a herd of elephant living 1.5 km away for five minutes, which the
+     population recycler would quietly delete out from under the call. */
+  function ageCalls(d) {
+    for (const c of RD.calls) {
+      if (c.state !== 'open') continue;
+      if (d.elapsed - c.at > RD.LIFE) {
+        c.state = 'lost'; d.radio.missed++;
+        LD.ui.toast('Radio \u2014 ' + c.sign + ': we have lost the ' + LD.speciesById[c.spId].name.toLowerCase() + ', they have gone into the thick stuff. Standing down.', 'info', 6);
+        continue;
+      }
+      if (c.planted) continue;
+      const to = RD.driftedTo(c, d.elapsed);
+      if (U.dist(V.x, V.z, to.x, to.z) > RD.ARRIVE) continue;
+      c.planted = true;
+      // do not put a second herd next to one the world has already grown here
+      const near = WL.groups.find((g) => g.sp.id === c.spId && U.dist(g.x, g.z, to.x, to.z) < 260);
+      c.group = near || WL.spawnAt(c.spId, to.x, to.z);
+      c.plantedAt = { x: to.x, z: to.z };
+    }
+  }
+
+  /* ---------------- the control room cuts somebody off ---------------- */
+  function cutoff(d) {
+    RD.cutoffDone = true;
+    RD.nextAt = d.elapsed + 55;
+    const ids = RD.confidential();
+    const sp = ids.length ? LD.speciesById[ids[0]] : null;
+    const g = RD.GUIDES[Math.floor(RD.rnd() * RD.GUIDES.length) % RD.GUIDES.length];
+    const word = sp ? sp.name.toLowerCase().replace('white rhinoceros', 'rhino') : 'rhino';
+    LD.ui.toast('Radio \u2014 ' + g.sign + ' for the channel, we have got ' + word + ' on the\u2014', 'info', 7);
+    setTimeout(() => {
+      if (GM.state !== 'drive') return;
+      LD.ui.toast('Radio \u2014 ' + g.sign + ', control. Not on the channel. Bring that to me direct.', 'warn', 8);
+    }, 2200);
+    if (LD.guide && LD.guide.say) {
+      setTimeout(() => {
+        if (GM.state !== 'drive') return;
+        LD.guide.say('You heard that. Rhino and pangolin do not go on the radio \u2014 not the animal, not the place, not "something good at the pan". '
+          + 'Anyone with a handset is listening, and that has cost rhino their lives in this country. If you find one, you tell control and nobody else.', 13);
+      }, 4800);
+    }
+    (d.radio.items = d.radio.items || []).push({ kind: 'cutoff', hour: d.hour });
+  }
+
+  /* ---------------- the player on the channel ---------------- */
+  /** may this sighting be put on the channel at all, and if not, why not */
+  RD.offer = function (e) {
+    if (!e || !GM.drive || !GM.drive.radio) return { can: false, why: 'none' };
+    const sp = LD.speciesById[e.id];
+    if (!sp) return { can: false, why: 'none' };
+    if (e.level !== 'species') return { can: false, why: 'unsure' };
+    const done = GM.drive.radio.items.find((it) => (it.kind === 'share' || it.kind === 'leak') && it.id === e.id);
+    if (done) return { can: false, why: done.kind === 'leak' ? 'leaked' : 'already' };
+    return { can: true, confidential: !!sp.eco.confidential };
+  };
+  /** the player presses the button. A confidential species is the whole reason the button exists. */
+  RD.share = function (e) {
+    const d = GM.drive;
+    const o = RD.offer(e);
+    if (!d || !o.can) return null;
+    const sp = LD.speciesById[e.id];
+    if (sp.eco.confidential) {
+      d.radio.leaked++;
+      d.radio.items.push({ kind: 'leak', id: e.id, hour: d.hour });
+      LD.ui.toast('Radio \u2014 control: STOP. Not on the channel, and not that animal. Anything with a horn or scales comes to me direct, on the phone.', 'bad', 9);
+      if (LD.guide && LD.guide.say) {
+        LD.guide.say('That is the one thing we never do. Everyone with a handset heard the first half of it \u2014 other vehicles, the shop, and whoever is parked on the other side of the fence with a scanner. '
+          + 'Rhino and pangolin go to control, by phone, and nowhere else.', 13);
+      }
+      return { leaked: true };
+    }
+    const pts = Math.round(RD.SHARE * GM.DIFFS[GM.cfg.difficulty].mult);
+    d.score += pts; d.radio.pts += pts; d.radio.shared++;
+    d.radio.items.push({ kind: 'share', id: e.id, hour: d.hour, pts });
+    const lm = landmarkAt(V.x, V.z), r = roadAt(V.x, V.z);
+    LD.ui.toast('You, on the channel: ' + sp.name.toLowerCase() + (r ? ' on the ' + r.name : '') + (lm ? ', near ' + lm.name : '') + '. +' + pts, 'good', 7);
+    return { pts };
+  };
+
+  /** called from GM.submit for every sighting: did this one answer somebody's call? */
+  RD.onSighting = function (e) {
+    const d = GM.drive;
+    if (!d || !d.radio || !e || e.level !== 'species') return;
+    for (const c of RD.calls) {
+      if (c.state !== 'open' || c.spId !== e.id) continue;
+      const to = c.plantedAt || RD.driftedTo(c, d.elapsed);
+      if (U.dist(V.x, V.z, to.x, to.z) > RD.CREDIT) continue;
+      c.state = 'onto';
+      const pts = Math.round(RD.PTS * GM.DIFFS[GM.cfg.difficulty].mult);
+      d.score += pts; d.radio.pts += pts; d.radio.onto++;
+      d.radio.items.push({ kind: 'onto', id: e.id, hour: d.hour, pts, moved: Math.round(U.dist(c.x, c.z, to.x, to.z)) });
+      LD.ui.toast('You got onto ' + c.sign + '\u2019s call. They were ' + Math.round(U.dist(c.x, c.z, to.x, to.z)) + ' m from here when he called it \u2014 that is how far a sighting moves while you drive to it. +' + pts, 'good', 9);
+      return;
+    }
+  };
+
+  /* ---------------- what the panels show ---------------- */
+  RD.open = function () {
+    const d = GM.drive;
+    if (!d) return [];
+    return RD.calls.filter((c) => c.state === 'open');
+  };
+  RD.html = function () {
+    const d = GM.drive;
+    if (!d || !RD.calls.length) {
+      return '<section><h3>The channel</h3><p class="fine">Nothing on the radio yet. The other vehicles call their sightings in as they find them \u2014 '
+        + 'a call is a place and a time, and the animal will have moved by the time you get there.</p></section>';
+    }
+    const rows = RD.calls.slice().reverse().map((c) => {
+      const sp = LD.speciesById[c.spId];
+      const age = Math.max(0, Math.round((d.elapsed - c.at) / 60));
+      const to = c.plantedAt || RD.driftedTo(c, d.elapsed);
+      const dist = Math.round(U.dist(V.x, V.z, to.x, to.z) / 50) * 50;
+      const tag = c.state === 'onto' ? '<b class="ok">you got onto it</b>'
+        : c.state === 'lost' ? '<span class="muted">lost</span>'
+        : dist + ' m ' + RD.bearing(V.x, V.z, to.x, to.z) + ' of you';
+      return '<li><b>' + esc(sp.name) + '</b> \u2014 ' + esc(c.sign) + ', ' + GM.clock(c.hour)
+        + ' (' + (age < 1 ? 'just now' : age + ' min ago') + ')<span class="fine">' + esc(c.text) + '</span><span class="where">' + tag + '</span></li>';
+    }).join('');
+    const mine = d.radio.items.filter((i) => i.kind === 'share').length;
+    return '<section><h3>The channel</h3><ul class="calls">' + rows + '</ul>'
+      + '<p class="fine">You have put ' + (mine === 0 ? 'nothing' : mine === 1 ? 'one sighting' : mine + ' sightings') + ' on the channel. '
+      + 'Rhino and pangolin never go on it \u2014 the radio is an open broadcast, and that information has got rhino killed in this country.</p></section>';
+  };
+  /** the button under a sighting, if the game will let you make that call */
+  RD.offerHtml = function (e) {
+    const o = RD.offer(e);
+    if (!o.can) {
+      if (o.why === 'already') return '<p class="fine">Already on the channel.</p>';
+      if (o.why === 'leaked') return '<p class="fine">That one went out over the air. It does not go out twice.</p>';
+      if (o.why === 'unsure') return '<p class="fine">You cannot put that on the channel until you can name it. Sending three vehicles to the wrong animal is worse than saying nothing.</p>';
+      return '';
+    }
+    return '<button type="button" class="btn" data-radio="' + esc(e.id) + '">Call it in on the channel</button>';
+  };
+
+  RD.summary = function (d) {
+    const r = (d && d.radio) || { onto: 0, shared: 0, missed: 0, leaked: 0, heard: 0, pts: 0, items: [] };
+    return { pts: r.pts, onto: r.onto, shared: r.shared, missed: r.missed, leaked: r.leaked, heard: r.heard, items: r.items };
+  };
+})();
 /* ==== src/99-trophy.js — trophies, and a standings table with more than one person in it ====
 
    The ask, from the meeting notes, was "a trophy and a leaderboard". Two things already existed
@@ -27798,6 +28252,7 @@ void main(){
     { id: 'made-the-call', tier: 'bronze', name: 'Made the call', cite: 'Report an animal in trouble instead of approaching it.', drive: (s) => items(s.vet).length >= 1 },
     { id: 'asked-the-guide', tier: 'bronze', name: 'Asked the guide', cite: 'Ask Sipho something, and act on the answer.', drive: (s) => n(s.guide && s.guide.asks) >= 3 },
     { id: 'the-leopard', tier: 'bronze', name: 'The leopard he called in', cite: 'Find the leopard Sipho puts you onto.', drive: (s) => !!(s.guide && s.guide.leopard) },
+    { id: 'on-the-channel', tier: 'bronze', name: 'On the channel', cite: 'Put a sighting of your own out on the radio for the other vehicles.', drive: (s) => n(s.radio && s.radio.shared) >= 1 },
 
     /* ---- silver: a decision, then the follow-through ---- */
     { id: 'twenty-five', tier: 'silver', name: 'Twenty-five named', cite: 'Identify twenty-five of the species in the guide.', career: (c) => c.stats.seen >= 25 },
@@ -27811,6 +28266,7 @@ void main(){
     { id: 'every-sky', tier: 'silver', name: 'Whatever the sky does', cite: 'Finish a drive in each of the five kinds of weather.', career: (c) => keys(c.r.tally.wx).length >= 5 },
     { id: 'counted-from-the-air', tier: 'silver', name: 'Counted from the air', cite: 'Fly a helicopter census and have the count stand up.', drive: (s) => n(s.heli && s.heli.census && s.heli.census.pts) > 0 },
     { id: 'out-on-the-water', tier: 'silver', name: 'Out on the water', cite: 'Take the boat a kilometre out on the dam.', drive: (s) => n(s.boat && s.boat.km) >= 1 },
+    { id: 'onto-it', tier: 'silver', name: 'Onto it', cite: 'Answer another guide\u2019s radio call and find the animal he called \u2014 which will have moved.', drive: (s) => n(s.radio && s.radio.onto) >= 1 },
     { id: 'sex-age-behaviour', tier: 'silver', name: 'Sex, age and behaviour', cite: 'Get ten details right on one drive — not just the species.', drive: (s) => n(s.detailRight) >= 10 },
     { id: 'five-nights', tier: 'silver', name: 'Five nights out', cite: 'Finish five night drives.', career: (c) => n(c.r.tally.slot.night) >= 5 },
     { id: 'hundred-km', tier: 'silver', name: 'A hundred kilometres', cite: 'Drive a hundred kilometres in the reserve, all told.', career: (c) => c.stats.km >= 100 },
