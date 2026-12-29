@@ -10668,7 +10668,7 @@ void main(){
     V.toRoad(); V.heading = U.headingTo(W.roads[0].pts[8].tx, W.roads[0].pts[8].tz);
     const d = GM.drive = {
       seed, startHour: hrs[0], endHour: hrs[1], hour: hrs[0], elapsed: 0, duration: c.minutes * 60, weather, mistLeft: 1,
-      score: 0, entries: [], pen: { offroad: 0, speeding: 0, reckless: 0, crowding: 0, disturbance: 0 }, penCount: { offroad: 0, speeding: 0, reckless: 0, crowding: 0, disturbance: 0 },
+      score: 0, entries: [], pen: { offroad: 0, speeding: 0, reckless: 0, crowding: 0, disturbance: 0, hogging: 0 }, penCount: { offroad: 0, speeding: 0, reckless: 0, crowding: 0, disturbance: 0, hogging: 0 },
       incidents: [], seen: {}, target: null, clarity: null, aimT: 0, peak: null, peakT: 0, arrivals: 0, arrivalT: 22, lastStop: null,
       offAcc: 0, offIncident: 0, spdAcc: 0, spdT: 0, wasOff: false, wasSpeeding: false, warned: {}, obs: null, ended: false, minuteWarned: false,
     };
@@ -10686,6 +10686,7 @@ void main(){
     if (LD.teleport) LD.teleport.reset();
     if (LD.guide) LD.guide.reset();
     if (LD.radio) LD.radio.reset(d);
+    if (LD.vehicles) LD.vehicles.reset(d);
     if (LD.tracks) LD.tracks.reset();
     if (LD.danger) LD.danger.reset();
     if (LD.spot) LD.spot.reset();
@@ -10873,6 +10874,7 @@ void main(){
     if (LD.vet) LD.vet.update(dt);
     if (LD.roadevents) LD.roadevents.update(dt);
     if (LD.radio) LD.radio.update(dt);
+    if (LD.vehicles) LD.vehicles.update(dt);
     V.updateCamera(dt, inp, LD.settings);
     // The lamp hangs on `d.env` AFTER the camera has moved, not inside GM.envNow which runs before
     // it. Beam and camera are the same thing here, so a frame of lag would show as the pool of
@@ -11336,7 +11338,7 @@ void main(){
     const en = d.entries;
     const count = (f) => en.reduce((a, e) => a + (f(e) ? 1 : 0), 0), sum = (f) => en.reduce((a, e) => a + f(e), 0);
     const idPts = sum((e) => e.pts.species + e.pts.first + e.pts.rarity + e.pts.speed), detPts = sum((e) => e.pts.sex + e.pts.age + e.pts.beh), ethPts = sum((e) => e.pts.ethics);
-    const penTotal = d.pen.offroad + d.pen.speeding + d.pen.reckless + d.pen.crowding + d.pen.disturbance;
+    const penTotal = d.pen.offroad + d.pen.speeding + d.pen.reckless + d.pen.crowding + d.pen.disturbance + d.pen.hogging;
     const moving = Math.max(1, st.moving);
     // conduct is rewarded in proportion to what was seen: a patient, clean drive is worth a quarter more
     const sight = Math.max(0, idPts + detPts + ethPts);
@@ -11352,6 +11354,7 @@ void main(){
     const earPts = d.earPts || 0;
     const guideS = LD.guide ? LD.guide.summary(d) : null;
     const radioS = LD.radio ? LD.radio.summary(d) : null;
+    const vehS = LD.vehicles ? LD.vehicles.summary(d) : null;
     /* The HUD score and the summary total used to disagree, and the leopard was the proof:
        86-guide.js adds its bonus straight to `d.score`, which is what the HUD shows, and this
        line rebuilt the total out of components and left `guidePts` out of the list. Find the
@@ -11373,7 +11376,7 @@ void main(){
     const detailTried = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].guess !== null ? 1 : 0), 0) : 0));
     const detailRight = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].verdict === 'correct' || e.details[k].verdict === 'goodcall' ? 1 : 0), 0) : 0));
     return {
-      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
+      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, vehicles: vehS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
       correct: count((e) => e.level === 'species'), partial: count((e) => e.level === 'genus' || e.level === 'family'), wrong: count((e) => e.level === 'wrong' || e.level === 'none'), timeouts: count((e) => e.level === 'timeout'),
       mammals: ids.filter((i) => LD.speciesById[i].group === 'mammal').length, birds: ids.filter((i) => LD.speciesById[i].group === 'bird').length, reptiles: ids.filter((i) => LD.speciesById[i].group === 'reptile').length, speciesIds: ids,
       detailTried, detailRight, km: st.dist / 1000, avgKmh: st.moving > 1 ? (st.dist / st.moving) * 3.6 : 0, maxKmh: st.maxSpeed, stoppedMin: st.stopped / 60, steadyFrac, minutes: d.elapsed / 60,
@@ -14476,6 +14479,7 @@ void main(){
     }
     // the channel goes at the BOTTOM: it is other people's morning, under your own
     if (LD.radio) body.insertAdjacentHTML('beforeend', LD.radio.html());
+    if (LD.vehicles) body.insertAdjacentHTML('beforeend', LD.vehicles.html());
   }
   function renderSightings(body) {
     $('sheet-title').textContent = 'Sightings log';
@@ -14579,7 +14583,7 @@ void main(){
     $('hud').hidden = true; $('reticle').hidden = true; $('bino').hidden = true; $('vf').hidden = true; $('rain').hidden = true; $('sheet').hidden = true;
     const el = $('summary');
     const stars = '★'.repeat(Math.floor(s.stars)) + (s.stars % 1 ? '½' : '') + '☆'.repeat(5 - Math.ceil(s.stars));
-    const pen = [['offroad', 'Leaving the road'], ['speeding', 'Speeding'], ['reckless', 'Reckless driving'], ['crowding', 'Crowding wildlife'], ['disturbance', 'Disturbing wildlife']];
+    const pen = [['offroad', 'Leaving the road'], ['speeding', 'Speeding'], ['reckless', 'Reckless driving'], ['crowding', 'Crowding wildlife'], ['disturbance', 'Disturbing wildlife'], ['hogging', 'Holding a sighting while others waited']];
     const c = s.cfg;
     let html = '<div class="sum-in">'
       // A drive that ended because somebody got hurt owes the player an account of it. The point
@@ -21849,7 +21853,7 @@ void main(){
     if (Q.shadow && dyn.lod > 0.65 && G.shadowBegin(f, v.cam, v.env, U.clamp(v.env.shadow / 0.42, 0, 1))) {
       const t0 = G.stats.tris;
       W.drawCasters(v.cam, v.env, { reducedMotion: LD.settings.reducedMotion, zoom: v.zoom, lod: Q.lod * dyn.lod });
-      if (v.drive) { V.draw(); LD.drone.draw(false); LD.boat.draw(LD.boat.on); if (LD.heli) LD.heli.draw(false); LD.vet.draw(null); if (LD.roadevents) LD.roadevents.draw(null); LD.arrival.draw(null); if (LD.danger) LD.danger.draw(null); }
+      if (v.drive) { V.draw(); LD.drone.draw(false); LD.boat.draw(LD.boat.on); if (LD.heli) LD.heli.draw(false); LD.vet.draw(null); if (LD.roadevents) LD.roadevents.draw(null); LD.arrival.draw(null); if (LD.danger) LD.danger.draw(null); if (LD.vehicles) LD.vehicles.draw(null); }
       WL.drawCasters();
       G.shadowEnd();
       DBG.lastShadowTris = G.stats.tris - t0;
@@ -21863,7 +21867,7 @@ void main(){
     W.draw(v.cam, v.env, { zoom: v.zoom, reducedMotion: LD.settings.reducedMotion, grassRadius: Q.grass, grassCell: Q.cell, grassFar: Q.far, lod: Q.lod * dyn.lod });
     const sh = W.R.dynShadow;
     sh.count = 0;
-    if (v.drive) { V.draw(); LD.drone.draw(LD.drone.on); LD.boat.draw(LD.boat.on); if (LD.heli) LD.heli.draw(LD.heli.on); if (!V.bino.on) sh.push(V.x, V.y, V.z, 2.3, 1.4); LD.vet.draw(sh); if (LD.roadevents) LD.roadevents.draw(sh); LD.arrival.draw(sh); LD.tracks.draw(); if (LD.danger) LD.danger.draw(sh); }
+    if (v.drive) { V.draw(); LD.drone.draw(LD.drone.on); LD.boat.draw(LD.boat.on); if (LD.heli) LD.heli.draw(LD.heli.on); if (!V.bino.on) sh.push(V.x, V.y, V.z, 2.3, 1.4); LD.vet.draw(sh); if (LD.roadevents) LD.roadevents.draw(sh); LD.arrival.draw(sh); LD.tracks.draw(); if (LD.danger) LD.danger.draw(sh); if (LD.vehicles) LD.vehicles.draw(sh); }
     WL.draw(v.cam, v.env, sh, v.zoom);
     LD.underwater.draw();
     if (LD.beanimal.on) G.skinned(LD.beanimal.v.geom, LD.beanimal.mats, LD.beanimal.v.nParts, LD.models.material(LD.beanimal.v, 1));
@@ -28032,6 +28036,8 @@ void main(){
       const near = WL.groups.find((g) => g.sp.id === c.spId && U.dist(g.x, g.z, to.x, to.z) < 260);
       c.group = near || WL.spawnAt(c.spId, to.x, to.z);
       c.plantedAt = { x: to.x, z: to.z };
+      // He said he was WITH it, so he is. See src/99-vehicles.js.
+      if (LD.vehicles && c.group) c.car = LD.vehicles.plantFor(c, c.group);
     }
   }
 
@@ -28090,7 +28096,17 @@ void main(){
     d.radio.items.push({ kind: 'share', id: e.id, hour: d.hour, pts });
     const lm = landmarkAt(V.x, V.z), r = roadAt(V.x, V.z);
     LD.ui.toast('You, on the channel: ' + sp.name.toLowerCase() + (r ? ' on the ' + r.name : '') + (lm ? ', near ' + lm.name : '') + '. +' + pts, 'good', 7);
-    return { pts };
+    /* And this is what it costs. Until the vehicles existed, sharing was free points, which is a
+       cheerful lie about a reserve: what a sighting on the channel buys is everybody else. */
+    const came = LD.vehicles ? LD.vehicles.heardOnChannel(e.id) : 0;
+    if (came) {
+      d.radio.items.push({ kind: 'drew', id: e.id, hour: d.hour, cars: came });
+      setTimeout(() => {
+        if (GM.state !== 'drive') return;
+        LD.ui.toast('Radio \u2014 ' + (came === 1 ? 'one vehicle is' : came + ' vehicles are') + ' on their way to your ' + sp.name.toLowerCase() + '.', 'info', 7);
+      }, 2600);
+    }
+    return { pts, came };
   };
 
   /** called from GM.submit for every sighting: did this one answer somebody's call? */
@@ -28253,6 +28269,9 @@ void main(){
     { id: 'asked-the-guide', tier: 'bronze', name: 'Asked the guide', cite: 'Ask Sipho something, and act on the answer.', drive: (s) => n(s.guide && s.guide.asks) >= 3 },
     { id: 'the-leopard', tier: 'bronze', name: 'The leopard he called in', cite: 'Find the leopard Sipho puts you onto.', drive: (s) => !!(s.guide && s.guide.leopard) },
     { id: 'on-the-channel', tier: 'bronze', name: 'On the channel', cite: 'Put a sighting of your own out on the radio for the other vehicles.', drive: (s) => n(s.radio && s.radio.shared) >= 1 },
+    /* You are only asked to move when somebody is actually holding back, so this cannot be won
+       by driving alone all morning: it needs a queue to have formed, and you to have gone. */
+    { id: 'right-of-way', tier: 'bronze', name: 'Right of way', cite: 'Move off a sighting while somebody was still waiting for it, without being charged for holding it.', drive: (s) => n(s.vehicles && s.vehicles.asked) >= 1 && n(s.vehicles && s.vehicles.hogged) === 0 },
 
     /* ---- silver: a decision, then the follow-through ---- */
     { id: 'twenty-five', tier: 'silver', name: 'Twenty-five named', cite: 'Identify twenty-five of the species in the guide.', career: (c) => c.stats.seen >= 25 },
@@ -28662,6 +28681,342 @@ void main(){
     standings: (k) => TY.standings(k), pack: TY.pack, unpack: TY.unpack, count: TY.countBits,
     hash: TY.listHash, ids: TY.sortedIds, keep: TY.keep, drop: TY.drop, key: keyFor,
     reset: () => { RC.data.trophies = {}; RC.data.tally = {}; RC.data.roster = []; norm(); save(); },
+  };
+})();
+/**
+ * src/99-vehicles.js — the other game viewers, and what a crowd does to a sighting.
+ *
+ * WHY THIS EXISTS
+ * Yesterday the radio went in (src/99-radio.js) and the reserve acquired voices: other guides
+ * calling their sightings in, and a reason to drive somewhere. But the channel was pure upside.
+ * Putting one of your own sightings out scored you points and cost you nothing, which is a
+ * cheerful lie about how a reserve works. What it costs is the thing that comes next, which is
+ * everybody else.
+ *
+ * WHAT IT ADDS
+ * The vehicles are real. Drive to a call and the guide who made it is parked there, because he
+ * said he was with the animal. Put a sighting of your own on the channel and vehicles come. They
+ * approach along the road, park nose-in near the animal, sit a while and drive on.
+ *
+ * AND THEN THE TWO RULES EVERY RESERVE RUNS ON
+ *  1. THREE VEHICLES AT A SIGHTING, yours included. A fourth holds back down the road and asks
+ *     on the radio how long you are. Sit there past your turn and it costs you, because the
+ *     whole of sighting etiquette is that nobody owns the animal.
+ *  2. A CROWD MOVES THE ANIMAL. One vehicle is furniture. Three or more, parked close, for long
+ *     enough, and a cat gets up and walks into the thicket -- and a leopard that is pressed off
+ *     a kill leaves it for the hyenas and hunts again hungry. src/72-roadevents.js has asserted
+ *     exactly that in a paragraph of teaching text since the day it was written. Now it happens.
+ *
+ * WHICH IS THE POINT OF THE WHOLE THING
+ * The radio now has a price, and the price is paid by the animal. Call in a leopard and you get
+ * your thirty-five points and four vehicles. Nobody is penalised for that -- you did nothing
+ * wrong, and a game that fined you for it would just teach players to say nothing, which is the
+ * opposite of what a reserve wants. The summary tells you plainly what happened and leaves the
+ * judgement where it belongs.
+ *
+ * WHAT IT DELIBERATELY DOES NOT DO
+ * It does not touch `g.stress`. That number is the animal's reaction to YOU, and everything
+ * downstream of it -- `alertedByPlayer`, the undisturbed bonus, the crowding penalty -- is about
+ * your conduct. Pushing another vehicle's pressure through it would quietly charge you for
+ * somebody else's driving. A crowd makes the animal LEAVE, through WL.runGroup, which is a walk
+ * and not a bolt; that is both the honest mechanism and the one that keeps the books straight.
+ */
+'use strict';
+(function () {
+  const LD = window.LD, U = LD.U, M = LD.M, G = LD.gfx, W = LD.world, V = LD.veh, GM = LD.game, WL = LD.wild;
+  const VH = LD.vehicles = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const mdl = M.create();
+
+  /* ---------------- the numbers ---------------- */
+  VH.CAP = 3;              // vehicles at one sighting, yours included: the reserve's rule
+  VH.AT = 90;              // a vehicle within this of the animal is "at the sighting"
+  VH.PARK = 13;            // metres between parked vehicles along the road
+  VH.APPROACH = 230;       // how far back down the road they come from
+  VH.SPEED = 6.4;          // m/s on the approach, about 23 km/h
+  VH.STAY = [140, 250];    // how long another vehicle stays before driving on
+  VH.HOLD_BACK = 170;      // where a vehicle waits when the sighting is full
+  VH.ASK_AFTER = 55;       // seconds before whoever is holding back asks how long you are
+  VH.GRACE = 85;           // and how long after being asked you may still be sitting there
+  VH.HOG_PTS = 25;         // what it costs once you have been asked
+  VH.MOVES_OFF = 3;        // vehicles on one group before it starts thinking about leaving
+  VH.PATIENCE = 70;        // seconds of that before it gets up and walks
+  VH.WALK = 1.5;           // m/s it leaves at: a walk, not a bolt
+
+  /* ---------------- per drive ---------------- */
+  VH.reset = function (d) {
+    VH.cars = [];
+    VH.seq = 0;
+    VH.rnd = U.rng(((d && d.seed) || 1) + 2207);
+    if (d) d.vehicles = { came: 0, asked: 0, hogged: 0, movedOff: [], items: [] };
+  };
+  VH.reset(null);
+
+  /* ---------------- making one ---------------- */
+  /** a road to arrive on, and where on it to stop, given the thing being looked at */
+  function parkPlan(x, z) {
+    const q = W.roadNear(x, z, 150);
+    if (!q) return null;
+    const len = q.road.pts[q.road.pts.length - 1].s;
+    return { road: q.road, s: q.s, len };
+  }
+  /** the first free slot along the road, so nobody parks inside anybody */
+  function freeSlot(plan, taken) {
+    for (let k = 1; k <= 6; k++) {
+      for (const sgn of [1, -1]) {
+        const s = plan.s + sgn * k * VH.PARK;
+        if (s < 5 || s > plan.len - 5) continue;
+        if (taken.some((t) => t.road === plan.road && Math.abs(t.s - s) < VH.PARK * 0.8)) continue;
+        return s;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Send a vehicle to a sighting. `why` is 'called' (the guide who radioed it, already there) or
+   * 'heard' (somebody who heard it go out). Returns the car, or null if the road cannot take one.
+   */
+  VH.comeTo = function (g, opt) {
+    opt = opt || {};
+    const x = g.x, z = g.z;
+    const plan = parkPlan(x, z);
+    if (!plan) return null;
+    const slot = freeSlot(plan, VH.cars.filter((c) => c.state !== 'leaving'));
+    if (slot === null) return null;
+    /* NOT A SIGN THAT IS ALREADY HERE. The first version picked a guide at random and three
+       vehicles drew up at one leopard all calling themselves One-Four -- and because the line
+       that asks you to move on names the waiter by its sign, control was telling you One-Four
+       had been sitting at the bend while One-Four was parked beside you. */
+    const RD = LD.radio;
+    const pool = (RD && RD.GUIDES) ? RD.GUIDES : [{ sign: 'Two-Two', name: 'Nandi' }];
+    const taken = VH.cars.filter((c) => c.state !== 'leaving').map((c) => c.sign);
+    const free = pool.filter((q) => taken.indexOf(q.sign) < 0);
+    const from = free.length ? free : pool;
+    const who = from[Math.floor(VH.rnd() * from.length) % from.length];
+    /* WHICH WAY IT COMES FROM is decided by which end of the road has room for a run-up, not by
+       which side of the animal it parks. Taking the parking side meant a sighting near the start
+       of a road got its approach clamped to the road's own end -- the test caught a vehicle sent
+       from 32 metres away, which is not an arrival, it is an appearance. */
+    const dirn = (slot - 2) >= (plan.len - 2 - slot) ? 1 : -1;
+    const car = {
+      id: ++VH.seq, sign: who.sign, who: who.name,
+      road: plan.road, s: opt.already ? slot : U.clamp(slot - dirn * VH.APPROACH, 2, plan.len - 2),
+      park: slot, dirn, at: { x, z }, group: g,
+      state: opt.already ? 'parked' : 'coming',
+      stay: VH.STAY[0] + VH.rnd() * (VH.STAY[1] - VH.STAY[0]),
+      why: opt.why || 'heard', asked: false,
+    };
+    place(car);
+    VH.cars.push(car);
+    const d = GM.drive;
+    if (d && d.vehicles) d.vehicles.came++;
+    return car;
+  };
+  /** the guide who called it is already with it when you get there */
+  VH.plantFor = function (call, g) {
+    const car = VH.comeTo(g, { already: true, why: 'called' });
+    if (car && call) { car.sign = call.sign; car.who = call.who; car.callId = call.n; car.stay = 1e9; }
+    return car;
+  };
+
+  function place(car) {
+    const p = LD.P.at(car.road.pts, car.s);
+    car.x = p.x; car.z = p.z;
+    car.y = W.heightAt(p.x, p.z);
+    car.h = U.headingTo(p.tx * car.dirn, p.tz * car.dirn);
+  }
+
+  /* ---------------- how many are on one animal ---------------- */
+  /* ON WHICH ANIMAL, not within which circle. The first version counted every parked vehicle
+     within 90 m of a group, so three cars drawn up on a leopard also counted against the warthog
+     eighty metres behind them and the guineafowl beside it: one sighting moved SEVEN groups off
+     in a single tick. A vehicle came for something, and it presses on that something. */
+  VH.countOn = function (g) {
+    let n = U.dist(V.x, V.z, g.x, g.z) < VH.AT && Math.abs(V.speed) < 2.5 ? 1 : 0;
+    for (const c of VH.cars) if (c.state === 'parked' && c.group === g && U.dist(c.x, c.z, g.x, g.z) < VH.AT) n++;
+    return n;
+  };
+  /** the group the player is parked on, if any — what the HUD and the etiquette rules work from */
+  VH.sightingNow = function () {
+    if (Math.abs(V.speed) > 2.5) return null;
+    let best = null, bd = VH.AT;
+    for (const g of WL.groups) {
+      if (g.kind === 'host' || g.kind === 'air') continue;
+      const dd = U.dist(V.x, V.z, g.x, g.z);
+      if (dd < bd) { bd = dd; best = g; }
+    }
+    return best;
+  };
+
+  /* ---------------- the drive loop ---------------- */
+  VH.update = function (dt) {
+    const d = GM.drive;
+    if (!d || !d.vehicles || GM.state !== 'drive') return;
+
+    // 1. move them
+    for (let i = VH.cars.length - 1; i >= 0; i--) {
+      const c = VH.cars[i];
+      if (c.state === 'coming' || c.state === 'leaving') {
+        const to = c.state === 'coming' ? c.park : (c.dirn > 0 ? c.road.pts[c.road.pts.length - 1].s : 0);
+        const step = VH.SPEED * dt * (c.s < to ? 1 : -1);
+        c.s = Math.abs(to - c.s) <= Math.abs(step) ? to : c.s + step;
+        place(c);
+        if (c.state === 'coming' && c.s === c.park) { c.state = 'parked'; c.parkedAt = d.elapsed; }
+        else if (c.state === 'leaving' && (c.s <= 2 || c.s >= c.road.pts[c.road.pts.length - 1].s - 2 || U.dist(c.x, c.z, V.x, V.z) > 700)) VH.cars.splice(i, 1);
+      } else if (c.state === 'parked') {
+        c.stay -= dt;
+        if (c.stay <= 0) { c.state = 'leaving'; c.parkedAt = undefined; }
+      } else if (c.state === 'waiting') {
+        // a free slot may open while it holds
+        const plan = parkPlan(c.group.x, c.group.z);
+        if (plan && VH.countOn(c.group) < VH.CAP) {
+          const slot = freeSlot(plan, VH.cars.filter((q) => q !== c && q.state !== 'leaving'));
+          if (slot !== null) { c.road = plan.road; c.park = slot; c.state = 'coming'; }
+        }
+      }
+    }
+
+    // 2. the sighting the player is sitting on
+    const g = VH.sightingNow();
+    const here = g ? VH.countOn(g) : 0;
+    if (!g) { d.vehicles.holdT = 0; d.vehicles.hereSince = undefined; }
+    else {
+      // the clock, the question and the penalty are all PER SIGHTING: drive to another animal
+      // and your turn there starts again, which is how it works and also stops one charge
+      // silencing the rule for the rest of the drive
+      if (d.vehicles.hereOn !== g) { d.vehicles.hereOn = g; d.vehicles.hereSince = d.elapsed; d.vehicles.askedHere = 0; d.vehicles.hoggedHere = false; }
+      // somebody holding back, because you and two others are already on it
+      const waiting = VH.cars.filter((c) => c.state === 'waiting' && c.group === g);
+      if (waiting.length && !d.vehicles.askedHere && d.elapsed - d.vehicles.hereSince > VH.ASK_AFTER) {
+        d.vehicles.askedHere = d.elapsed;
+        d.vehicles.asked++;
+        const c = waiting[0];
+        LD.ui.toast('Radio \u2014 ' + c.sign + ': how long are you at the ' + (g.logged ? g.sp.name.toLowerCase() : 'sighting') + '? We will hold at the bend.', 'info', 8);
+        d.vehicles.items.push({ kind: 'asked', id: g.sp.id, hour: d.hour });
+      }
+      /* THE OFFENCE IS IGNORING THE ASK, not sitting still. Based on arrival time it was barely
+         reachable: another vehicle stays 140-250 s, so a slot usually frees before your turn is
+         up and the waiter simply drives in -- correctly, and with nobody blocking anybody. What
+         is rude is being asked and staying put. */
+      if (waiting.length && d.vehicles.askedHere && d.elapsed - d.vehicles.askedHere > VH.GRACE && !d.vehicles.hoggedHere) {
+        d.vehicles.hoggedHere = true;
+        d.vehicles.hogged++;
+        d.penCount.hogging++;
+        GM.penalise('hogging', VH.HOG_PTS);
+        GM.incident('hogging', 'Held a sighting of ' + (g.logged ? g.sp.name.toLowerCase() : 'wildlife') + ' while another vehicle waited');
+        d.vehicles.items.push({ kind: 'hogged', id: g.sp.id, hour: d.hour, pts: VH.HOG_PTS });
+        if (LD.guide && LD.guide.say) {
+          LD.guide.say('We have had our turn. Three vehicles on one animal is the rule here and ' + waiting[0].sign + ' has been sitting at the bend for a while \u2014 '
+            + 'nobody owns a sighting. Let us move off and give them the window.', 11);
+        }
+      }
+    }
+    VH.here = here;
+
+    // 3. a crowd moves the animal on
+    for (const q of WL.groups) {
+      if (q.state === 'flee' || q.carcass || q.kind === 'host' || q.kind === 'air') { q.crowdOnT = 0; continue; }
+      const n = VH.countOn(q);
+      if (n >= VH.MOVES_OFF) q.crowdOnT = (q.crowdOnT || 0) + dt;
+      else q.crowdOnT = Math.max(0, (q.crowdOnT || 0) - dt * 0.6);
+      if (q.crowdOnT > VH.PATIENCE && q.eco.flee > 0) {
+        q.crowdOnT = -1e9;                                       // once per group per drive
+        moveOff(q, n);
+      }
+    }
+  };
+
+  /* A WALK, NOT A BOLT. `flee` is panic and belongs to the animal's own stress, which this file
+     never touches; this is a cat deciding the audience is too big, standing up and going. It
+     heads away from the road, which is where the vehicles are. */
+  function moveOff(g, n) {
+    const d = GM.drive;
+    const q = W.roadNear(g.x, g.z, 120);
+    let ax, az;
+    if (q) { const k = (g.x - q.x) || 0.001, j = (g.z - q.z) || 0.001, l = Math.hypot(k, j); ax = g.x + k / l * 140; az = g.z + j / l * 140; }
+    else { ax = g.x + 100; az = g.z + 100; }
+    if (!W.inBounds(ax, az, 30)) { ax = g.x + (W.HALF - Math.abs(g.x) > 200 ? 100 : -100); az = g.z; }
+    /* A WALK AND NOT A BOLT, which is a real distinction in this engine and not a wording one.
+       `runGroup` leaves every member on `act: 'run'`, and the gait in 50-wild.js branches on
+       exactly that -- `MD.stride(p, ph, run)` plus a bob and a lifted tail. At 1.5 m/s that is a
+       leopard cantering on the spot. With the group's behaviour left at 'walk' the stride comes
+       from `m.moving` instead, so the act only has to stop saying 'run'. And no `state` is passed:
+       the animal is not alarmed, it has simply decided the audience is too big and gone. */
+    WL.runGroup(g, ax, az, VH.WALK);
+    for (const m of g.members) if (m.act === 'run') m.act = 'stand';
+    g.disturbed = true;
+    const name = g.logged ? g.sp.name.toLowerCase() : 'it';
+    d.vehicles.movedOff.push({ id: g.sp.id, n, hour: d.hour, yours: !!g.sharedByPlayer });
+    d.vehicles.items.push({ kind: 'movedoff', id: g.sp.id, hour: d.hour, n, yours: !!g.sharedByPlayer });
+    LD.ui.toast(n + ' vehicles on ' + name + ', and it has had enough \u2014 it is walking off into the thicket.', 'warn', 9);
+    if (LD.guide && LD.guide.say) {
+      LD.guide.say(g.sharedByPlayer
+        ? 'That is what putting it on the radio does. Thirty-five points, and ' + n + ' vehicles \u2014 and now nobody is watching anything. It is not against the rules. It is just the thing you are deciding when you pick up the handset.'
+        : 'That is ' + n + ' of us on one animal. One vehicle it will sit through all morning; three it will not. Nothing anybody did was wrong, and it has still gone.', 12);
+    }
+  }
+
+  /* ---------------- hooks the radio calls ---------------- */
+  /** the player put a sighting out: somebody is going to come and look at it */
+  VH.heardOnChannel = function (spId) {
+    const d = GM.drive;
+    if (!d || !d.vehicles) return 0;
+    let g = null, bd = 320;
+    for (const q of WL.groups) { if (q.sp.id !== spId) continue; const dd = U.dist(V.x, V.z, q.x, q.z); if (dd < bd) { bd = dd; g = q; } }
+    if (!g) return 0;
+    g.sharedByPlayer = true;
+    const want = 1 + Math.floor(VH.rnd() * 3);                   // one to three
+    let sent = 0;
+    for (let k = 0; k < want; k++) {
+      if (VH.countOn(g) + sent >= VH.CAP) {                      // full: this one holds back
+        const held = VH.comeTo(g, { why: 'heard' });
+        if (held) { held.state = 'waiting'; held.s = U.clamp(held.park - held.dirn * VH.HOLD_BACK, 2, held.road.pts[held.road.pts.length - 1].s - 2); place(held); sent++; }
+        continue;
+      }
+      if (VH.comeTo(g, { why: 'heard' })) sent++;
+    }
+    return sent;
+  };
+
+  /* ---------------- drawing ---------------- */
+  VH.draw = function (shadows) {
+    if (!VH.cars || !VH.cars.length || !V.geom) return;
+    for (const c of VH.cars) {
+      if (U.dist(c.x, c.z, V.cam ? V.cam.x : V.x, V.cam ? V.cam.z : V.z) > 900) continue;
+      M.trs(mdl, 0, c.x, c.y, c.z, Math.PI / 2 - c.h, 0, 0, 1);
+      G.mesh(V.geom, mdl, { normal: 1 });
+      G.mesh(V.geomTop, mdl, { normal: 1 });
+      if (shadows) shadows.push(c.x, c.y, c.z, 2.3, 1.4);
+    }
+  };
+
+  /* ---------------- what the panels show ---------------- */
+  VH.html = function () {
+    const d = GM.drive;
+    if (!d || !d.vehicles) return '';
+    const v = d.vehicles;
+    const parked = VH.cars.filter((c) => c.state === 'parked').length;
+    const waiting = VH.cars.filter((c) => c.state === 'waiting').length;
+    let s = '<section><h3>Other vehicles</h3>';
+    s += '<p>' + (parked || waiting
+      ? parked + ' other vehicle' + (parked === 1 ? '' : 's') + ' parked near you' + (waiting ? ', and ' + waiting + ' holding back down the road' : '') + '.'
+      : 'Nothing else out at the moment.')
+      + ' The rule on this reserve is <strong>three vehicles at a sighting</strong>, yours included, and you move off when somebody is waiting.</p>';
+    if (v.movedOff.length) {
+      s += '<ul class="calls">' + v.movedOff.map((m) => '<li><b>' + esc(LD.speciesById[m.id].name) + '</b> walked off with ' + m.n + ' vehicles on it, ' + GM.clock(m.hour)
+        /* A SENTENCE OR NOTHING. The other branch used to read "somebody else had" and stop
+           there, a dangling fragment under the leopard's name -- and it was not even true:
+           `yours` is only set by a share, so a false value usually means nobody called it in
+           at all and the crowd simply gathered. When it was not yours there is nothing to say. */
+        + (m.yours ? '<span class="where">you had put it on the channel</span>' : '') + '</li>').join('') + '</ul>';
+    }
+    return s + '</section>';
+  };
+
+  VH.summary = function (d) {
+    const v = (d && d.vehicles) || { came: 0, asked: 0, hogged: 0, movedOff: [], items: [] };
+    return { came: v.came, asked: v.asked, hogged: v.hogged, movedOff: v.movedOff.slice(), items: v.items.slice() };
   };
 })();
 </script>
