@@ -8084,6 +8084,24 @@ void main(){
       if (h3 > (0.35 + gh * 0.9) * dens) continue;
       const rdG = W.roadDistAt(x, z);
       if (rdG < 16) { const q = W.roadNear(x, z, 20); if (q && q.d < q.road.hw + 0.9) continue; if (q && q.d < q.road.hw + 2.2) gh *= 0.55; }
+      /* A HERD WALKED THROUGH HERE. The scuffs a path is drawn from were going on UNDER grass
+         that stood up straight through them, which is the one thing a trampled corridor does not
+         look like. `LD.tracks.thinAt` is a map lookup against a grid baked when the trails
+         change, and returns 0 for every drive where nobody got out of the vehicle, so this costs
+         a property read in the ordinary case. The tuft is removed on its own hash rather than on
+         a radius, so the edge of the path breaks up instead of being mown in a circle, and what
+         is left is shortened: trodden grass is bent, not gone. */
+      if (LD.tracks && LD.tracks.pathMask && LD.tracks.pathMask.size) {
+        const th = LD.tracks.thinAt(x, z);
+        if (th > 0) {
+          // a curve, not a straight line: at the middle of the path the grass is nearly all gone
+          // and at the edge it is barely touched, which is what makes it read as a path rather
+          // than as a mown strip with a soft border
+          if (U.hash2(i, j, 607) < U.smooth(0.12, 0.72, th) * 0.96) continue;
+          gh *= 1 - th * 0.5;
+          if (gh < 0.1) continue;
+        }
+      }
       if (W.waterDepthAt(x, z) > -0.06) continue;
       W.groundColor(x, z, undefined, gcol);
       // Tone. A 15 per cent brightness spread on one fixed hue is a carpet; real veld in the dry
@@ -8103,6 +8121,8 @@ void main(){
     }
     batch.dirty = true;
   };
+  /** forget where the tufts were last filled, so the next frame lays them out again */
+  W.invalidateGrass = function () { R.grassAt = null; R.grassFarAt = null; };
   W.makeGrassPatch = function (cx, cz, radius) {
     const b = G.batch(R.arch.tuft.geom, 700);
     W.fillGrass(b, cx, cz, radius, 1.25, 0, 1, 700);
@@ -18244,7 +18264,17 @@ void main(){
      parted and pushed over, soil scuffed pale, a band you can follow with your eyes while you
      walk. One impala does not make one. A herd does, and the width of it is how many went
      through, which is real tracking and is information the player can use. */
+  // declared up here with the other constants, not beside remask(): TR.reset() runs during
+  // module load, and a pathMask defined further down the file is still undefined when it does
+  TR.PATH_CELL = 1.0;
+  TR.pathMask = new Map();
   TR.SCUFF_MIN = 3;         // animals: fewer than this leave prints and nothing else
+  /* AND BIG ENOUGH TO PUSH THE GRASS OVER. Twelve tree squirrels do not tramp a corridor, and
+     the first version let them: a path was counted off the herd alone, and `TR.sizeOf` is no
+     help because it is about the FOOT -- a squirrel and an impala both come out at 0.085. What
+     makes a path is the animal's bulk, so this reads shoulder height off the model, which the
+     species data already carries in metres (impala 0.90, buffalo 1.42). */
+  TR.SCUFF_SH = 0.45;       // metres at the shoulder: below this you leave prints and nothing more
   TR.SCUFF_W = [0.5, 0.17]; // metres: base width, plus this much per animal
   TR.SCUFF_MAX = 2.6;       // a game path, not a road
   TR.SCUFF_DARK = [0.88, 0.05];   // fresh end, and how much it recovers towards the old end
@@ -18265,7 +18295,7 @@ void main(){
   TR.CROSS_BONUS = 90;      // for finding the animal whose crossing you read
 
   TR.reset = function () {
-    TR.trails = []; TR.geom = null; TR.dirty = false;
+    TR.trails = []; TR.geom = null; TR.dirty = false; TR.pathMask.clear();
     TR.found = 0; TR.followed = 0; TR.pts = 0; TR.onTrail = null; TR.seedT = 0;
     TR.cross = []; TR.crossGeom = null; TR.crossDirty = false; TR.crossT = 0;
     TR.onCross = null; TR.crossFound = 0; TR.crossRead = 0; TR.crossTracked = 0; TR.rainHour = null;
@@ -18335,7 +18365,9 @@ void main(){
     const WL = LD.wild, d = GM.drive;
     if (!WL || !d) return;
     // drop trails whose animal has gone, or that the player has walked away from entirely
+    const before = TR.trails.length;
     TR.trails = TR.trails.filter((t) => WL.groups.indexOf(t.g) >= 0 && Math.hypot(t.pts[0].x - px, t.pts[0].z - pz) < 900);
+    if (TR.trails.length !== before) remask();          // a path the player walked away from grows back
     if (TR.trails.length >= TR.WANT) return;
     const used = TR.trails.map((t) => t.g);
     const cands = [];
@@ -18367,6 +18399,7 @@ void main(){
     }
     TR.trails.push(t);
     TR.dirty = true;
+    remask();
   };
 
   /** lay a line of prints across the road ahead, belonging to an animal that is really out there */
@@ -18704,17 +18737,57 @@ void main(){
      -- otherwise the player sees a wider mark and learns nothing from it. */
   TR.herdWord = function (t) {
     const n = (t && t.g && t.g.members) ? t.g.members.length : 1;
-    if (n < TR.SCUFF_MIN) return '';
+    if (!TR.scuffWidth(t)) return '';          // no path on the ground, nothing to read off it
     if (n >= 11) return 'a lot of them';
     if (n >= 6) return 'a fair number of them';
     return 'a few of them';
   };
 
+  /* WHERE THE GRASS IS DOWN. `W.fillGrass` refills the tufts round the camera whenever it moves
+     four metres, and it already drops grass on a road, so a path can be excluded the same way --
+     but it tests every candidate tuft, thousands of them per fill, and a distance-to-polyline
+     test against three trails of two hundred points each would be millions of square roots a
+     refill. So the path is baked into a one-metre grid ONCE, when the trails change, and the
+     tuft test is a single map lookup. An empty map short-circuits, which is every drive where
+     nobody has got out of the vehicle. */
+  function remask() {
+    TR.pathMask.clear();
+    for (const t of TR.trails) {
+      const w = TR.scuffWidth(t);
+      if (!w) continue;
+      const hw = w * 0.5, n = t.pts.length, R = Math.ceil(hw / TR.PATH_CELL);
+      for (let i = 1; i < n; i++) {
+        const p = t.pts[i], f = i / (n - 1);
+        const taper = U.smooth(0, 0.07, f) * U.smooth(0, 0.07, 1 - f);
+        const half = hw * taper;
+        if (half < 0.2) continue;
+        const ci = Math.round(p.x / TR.PATH_CELL), cj = Math.round(p.z / TR.PATH_CELL);
+        for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
+          const x = (ci + a) * TR.PATH_CELL, z = (cj + b) * TR.PATH_CELL;
+          const th = U.clamp(1 - Math.hypot(x - p.x, z - p.z) / half, 0, 1);
+          if (th <= 0) continue;
+          const k = (ci + a) + ',' + (cj + b);
+          const had = TR.pathMask.get(k);
+          if (had === undefined || had < th) TR.pathMask.set(k, th);
+        }
+      }
+    }
+    if (W.invalidateGrass) W.invalidateGrass();
+  }
+  /** rebuild the grass lookup after the trail list changes by any route */
+  TR.remask = remask;
+  /** 0 where the veld is untouched, 1 in the middle of a trampled path */
+  TR.thinAt = function (x, z) {
+    if (!TR.pathMask.size) return 0;
+    return TR.pathMask.get(Math.round(x / TR.PATH_CELL) + ',' + Math.round(z / TR.PATH_CELL)) || 0;
+  };
+
   /** how wide a band this lot trampled, and 0 for a trail that is only prints */
   TR.scuffWidth = function (t) {
     const n = (t && t.g && t.g.members) ? t.g.members.length : 1;
-    if (n < TR.SCUFF_MIN) return 0;
-    return Math.min(TR.SCUFF_MAX, TR.SCUFF_W[0] + TR.SCUFF_W[1] * n);
+    const sh = (t && t.sp && t.sp.model && t.sp.model.base && t.sp.model.base.sh) || 0.9;
+    if (n < TR.SCUFF_MIN || sh < TR.SCUFF_SH) return 0;
+    return Math.min(TR.SCUFF_MAX, (TR.SCUFF_W[0] + TR.SCUFF_W[1] * n) * (sh / 0.9));
   };
 
   /** the band of pushed-over grass and scuffed soil a herd leaves between its prints */
