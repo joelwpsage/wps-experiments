@@ -204,6 +204,20 @@
           see, what the bush sounds like &mdash; so the work was not writing a storm. It was
           letting the sky change its mind halfway through a drive.
         </p>
+
+        <!-- Spoor. Written for a reader who has never tracked anything: the point is that the
+             animal the prints belong to is REALLY out there, so reading them is a lead and not
+             a flavour message. -->
+        <p>
+          The road itself is now worth reading. Drive slowly enough on gravel and you will come
+          on a band of prints crossing from one verge to the other &mdash; cloven, or round, or
+          a long drag &mdash; and the animal that made them is genuinely out there, a few hundred
+          metres off in the direction they point. Stop and read them and the game will tell you
+          how old they are the way a tracker would: edges still sharp, or going soft, or laid
+          down since the rain and therefore within the hour. Find that animal afterwards and you
+          are paid for having called it from the ground. Tar holds nothing, so there is no sign
+          on the main road, and the first rain of the day wipes every track in the reserve.
+        </p>
         <div class="card__tags">
           <span class="tag tag--live">Playable</span>
           <span class="tag">WebGL2</span>
@@ -469,6 +483,18 @@
     </div>
 
     <ul class="log__list">
+      <li class="reveal"><time datetime="2026-12-29">29 Dec 2026</time>
+        <p>You can read tracks on the road now, from the vehicle, and the animal they belong to
+        is really out there &mdash; the prints point at it. Building it turned up something
+        larger. The prints would not draw, and after two honest fixes they still would not, with
+        the geometry correct and the draw calls going up every frame. The thing that answered it
+        was a two&#8209;metre red disc put six metres in front of the camera through exactly the
+        same code: it was invisible too. The routine that presses a footprint into the ground had
+        been building its triangles the wrong way round, so the graphics card threw every one of
+        them away before it reached a pixel &mdash; every footprint in the game, since the day
+        tracks were added, including the poacher's boot prints. Nothing ever failed, which is why
+        nothing ever reported it. Fixed, and the check that guards it measures which way the
+        triangles face rather than trusting that they drew.</p></li>
       <li class="reveal"><time datetime="2026-12-28">28 Dec 2026</time>
         <p>The weather turns while you are out. It used to be chosen on the setup screen and held
         for the whole hour; now a summer afternoon builds &mdash; cloud comes up, the shadows go,

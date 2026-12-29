@@ -7433,6 +7433,12 @@ void main(){
         for (const road of W.roads) {
           if (road.type !== type) continue;
           lift += 0.012;
+          /* HOW HIGH THIS ROAD'S SURFACE SITS above the terrain, recorded on the road itself.
+             Anything that wants to draw ON a road has to clear it, and the only other way to
+             know this number is to re-derive the loop above from outside -- which is how spoor
+             on the road came to be stamped at terrain height + 1.5 cm, built correctly, drawn
+             every frame, and completely invisible underneath the road it was lying on. */
+          road.surfaceLift = 0.06 + lift;
           const pts = road.pts, hw = road.hw + 0.9;
           const base = g.n;
           for (let i = 0; i < pts.length; i++) {
@@ -11286,6 +11292,8 @@ void main(){
     e.pos = o.g.confidential ? null : { x: o.g.x, z: o.g.z };
     d.entries.push(e);
     d.score += e.pts.total;
+    // you read its tracks across the road and then went and found it
+    if (e.level === 'species' && LD.tracks && LD.tracks.onLogged) LD.tracks.onLogged(o.g);
     // Found by ear: heard it, turned, found it, and called it right, with no bearing given.
     if (e.level === 'species' && !o.g.hinted && o.g.heardAt !== undefined
         && d.elapsed - o.g.heardAt <= GM.EAR_WINDOW) {
@@ -18220,9 +18228,29 @@ void main(){
   TR.FIND_PTS = 15;
   TR.BONUS = 130;           // for finding the animal at the end of its own tracks
 
+  /* ---------- spoor on the road ----------
+     Everything above this is spoor you find ON FOOT, and that is where the module started. But
+     the one moment every real game drive has -- the tracker's hand goes up, the vehicle stops,
+     and there in the sand across the road is a line of prints -- did not exist, because `update`
+     and `draw` both returned early unless you were out of the vehicle. It is the only kind of
+     sign you meet at twenty kilometres an hour, and it is the reason anyone slows down.
+
+     A crossing is laid on the road AHEAD of you, going from one verge to the other, and it
+     belongs to a real group off in the bush. Read it and the bearing it gives is true: drive or
+     walk that way and the animal is there. It is not a hint. It is a fact about the reserve. */
+  TR.CROSS_WANT = 2;        // live crossings on the road ahead
+  TR.CROSS_AHEAD = [70, 300];   // how far up the road one is laid
+  TR.CROSS_SEE = 30;        // close enough for a tracker to call it
+  TR.CROSS_READ = 12;       // close enough to get out the plates, if you have stopped
+  TR.CROSS_SLOW = 26;       // km/h: faster than this and you drive straight over them
+  TR.CROSS_PTS = 20;
+  TR.CROSS_BONUS = 90;      // for finding the animal whose crossing you read
+
   TR.reset = function () {
     TR.trails = []; TR.geom = null; TR.dirty = false;
     TR.found = 0; TR.followed = 0; TR.pts = 0; TR.onTrail = null; TR.seedT = 0;
+    TR.cross = []; TR.crossGeom = null; TR.crossDirty = false; TR.crossT = 0;
+    TR.onCross = null; TR.crossFound = 0; TR.crossRead = 0; TR.crossTracked = 0; TR.rainHour = null;
   };
   TR.reset();
 
@@ -18323,12 +18351,74 @@ void main(){
     TR.dirty = true;
   };
 
+  /** lay a line of prints across the road ahead, belonging to an animal that is really out there */
+  function layCross(vx, vz, heading) {
+    const WL = LD.wild, P = LD.P;
+    const q = W.roadNear(vx, vz, 45);
+    if (!q || !q.road || !q.road.pts) return null;
+    /* NOT ON THE TAR. An eye check put the first crossing in the game across the M1, with Sipho
+       calling a zebra "very fresh, edges still sharp" on a sealed surface that cannot hold a
+       print at all. Two of the twenty-nine roads here are tar; on those you find nothing, which
+       is also the real answer -- it is why a tracker watches the gravel. */
+    if (q.road.type === 'tar') return null;
+    const line = q.road.pts;
+    const end = line[line.length - 1].s;
+    // which way along the road you are pointing: the tangent at your feet against your heading
+    const fwd = (U.hx(heading) * q.tx + U.hz(heading) * q.tz) >= 0 ? 1 : -1;
+    const ahead = U.lerp(TR.CROSS_AHEAD[0], TR.CROSS_AHEAD[1], Math.random());
+    const s = q.s + fwd * ahead;
+    if (s < 6 || s > end - 6) return null;
+    const at = P.at(line, s);
+    // nothing laid on top of a crossing that is already there
+    for (const c of TR.cross) if (Math.hypot(c.x - at.x, c.z - at.z) < 60) return null;
+    // whose. An animal far enough off that you cannot simply see it from here, and close enough
+    // that the bearing is worth taking: the crossing is a true statement, not a signpost.
+    const cands = [];
+    for (const g of WL.groups) {
+      if (g.kind === 'air' || g.kind === 'host' || g.carcass || !TR.leaves(g.sp)) continue;
+      const dd = Math.hypot(g.x - at.x, g.z - at.z);
+      if (dd < 110 || dd > 650) continue;
+      cands.push(g);
+    }
+    if (!cands.length) return null;
+    const g = cands[Math.floor(Math.random() * cands.length)];
+    // across the road, from verge to verge, heading for the animal
+    const toA = U.headingTo(g.x - at.x, g.z - at.z);
+    const hw = (q.road.hw || 3) + 2.2;
+    const pts = [];
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const f = i / (n - 1) - 0.5;
+      const x = at.x - U.hx(toA) * f * hw * 2, z = at.z - U.hz(toA) * f * hw * 2;
+      pts.push({ x, z, y: W.heightAt(x, z) });
+    }
+    const d = GM.drive;
+    return { g, sp: g.sp, pts, x: at.x, z: at.z, toA, foot: TR.footOf(g.sp), size: TR.sizeOf(g.sp),
+      lift: (q.road.surfaceLift === undefined ? 0.4 : q.road.surfaceLift) + 0.012,
+      found: false, read: false, tracked: false, sinceRain: TR.rainHour !== null, hour: d ? d.hour : 0 };
+  }
+
+  function ensureCross(vx, vz, heading) {
+    TR.cross = TR.cross.filter((c) => Math.hypot(c.x - vx, c.z - vz) < 700);
+    if (TR.cross.length >= TR.CROSS_WANT) return;
+    const c = layCross(vx, vz, heading);
+    if (c) { TR.cross.push(c); TR.crossDirty = true; }
+  }
+
   /* ---------- per frame ---------- */
   TR.update = function (dt) {
     const AR = LD.arrival, d = GM.drive;
     if (!d || GM.state !== 'drive') return;
+    /* RAIN WIPES THE SLATE, and it is the most useful single fact a tracker has. After a storm
+       every print on the ground was made since the storm, so sign that is normally worth a guess
+       at an hour is suddenly worth a number. Old crossings go; the ones laid after it say so. */
+    if (d.weather === 'rain' && TR.rainHour === null) {
+      TR.rainHour = d.hour;
+      if (TR.cross.length) { TR.cross = []; TR.crossDirty = true; TR.onCross = null; }
+    }
     const afoot = !!(AR && AR.on && AR.mode === 'roam');
-    if (!afoot) { TR.onTrail = null; return; }
+    if (!afoot) { TR.onTrail = null; updateCross(dt, d); return; }
+    TR.onCross = null;
     TR.seedT -= dt;
     if (TR.seedT <= 0) { TR.seedT = 3; TR.ensure(AR.x, AR.z); }
     // The fresh end keeps up with its animal, because the animal is still walking. The first
@@ -18380,6 +18470,57 @@ void main(){
     }
   };
 
+  /** the vehicle branch: keep crossings ahead, and notice the one you are on */
+  function updateCross(dt, d) {
+    const V = LD.veh;
+    if (!V || (LD.arrival && LD.arrival.on)) { TR.onCross = null; return; }
+    TR.crossT -= dt;
+    if (TR.crossT <= 0) { TR.crossT = 4; ensureCross(V.x, V.z, V.heading); }
+    const kmh = Math.abs(V.speed || 0) * 3.6;
+    let on = null, od = TR.CROSS_SEE;
+    for (const c of TR.cross) { const q = Math.hypot(c.x - V.x, c.z - V.z); if (q < od) { od = q; on = c; } }
+    /* YOU HAVE TO BE GOING SLOWLY ENOUGH TO SEE THEM, which is the lesson the game already
+       teaches about spotting generally and is literally true of tracks: at fifty you are past
+       the print before your eye has resolved it, and you have driven over it as well. */
+    if (on && kmh > TR.CROSS_SLOW) { TR.onCross = null; return; }
+    TR.onCross = on && od < TR.CROSS_READ ? on : null;
+    if (on && !on.found && od < TR.CROSS_SEE) {
+      on.found = true; TR.crossFound++;
+      TR.crossDirty = true;
+      const easy = GM.cfg.difficulty === 'beginner';
+      const dir = bearing(on.x, on.z, { x: on.x + U.hx(on.toA) * 50, z: on.z + U.hz(on.toA) * 50 });
+      if (LD.guide) {
+        LD.guide.say(easy
+          ? 'Stop. Tracks on the road — ' + article(on.sp.name).toLowerCase() + ' ' + on.sp.name.toLowerCase() + ', ' + crossAge(on, d) + ', crossed heading ' + dir + '. Pull up on them and have a look.'
+          : 'Stop — there is sign on the road here. Pull up on it and read it before we go any further.', 12);
+      }
+      LD.ui.announce('Tracks on the road');
+    }
+  }
+
+  /** how old a crossing is. Unlike a trail, a crossing is one moment, so this is an hour. */
+  function crossAge(c, d) {
+    const now = d ? d.hour : c.hour;
+    const dt = Math.max(0, now - c.hour);
+    if (c.sinceRain) return 'and it is since the rain, so within the hour';
+    if (dt < 0.35) return 'very fresh — the edges are still sharp';
+    if (dt < 1.1) return 'an hour or so old';
+    return 'a few hours old, the edges going';
+  }
+
+  /** the payoff: you read a crossing and then found the animal it belonged to */
+  TR.onLogged = function (g) {
+    if (!g) return;
+    const d = GM.drive;
+    for (const c of TR.cross) {
+      if (c.g !== g || !c.read || c.tracked) continue;
+      c.tracked = true; TR.crossTracked++;
+      if (d) { d.score += TR.CROSS_BONUS; TR.pts += TR.CROSS_BONUS; d.trackPts = (d.trackPts || 0) + TR.CROSS_BONUS; }
+      if (LD.guide) LD.guide.say('And there it is. You read that off the road and drove straight to it — that is tracking, and it is worth more than seeing it by luck. +' + TR.CROSS_BONUS + '.', 11);
+      LD.ui.announce('Tracked it from the road');
+    }
+  };
+
   const article = (n) => (/^[aeiou]/i.test(n) ? 'An' : 'A');
   function bearing(x, z, p) {
     const a = U.headingTo(p.x - x, p.z - z);
@@ -18389,29 +18530,40 @@ void main(){
   /** how old the sign is where you cut it: the far end of a trail was walked long before the near end */
   function ageWord(t, i) {
     const f = i / Math.max(1, t.pts.length - 1);
+    /* THE TIME OF DAY WAS HARDCODED TO MORNING. On a three o'clock drive the game was calling
+       tracks "earlier this morning" and "from before first light", which is not a wording slip:
+       age is the whole content of a track, and an age the player can see is wrong teaches them
+       the reading is decoration. */
+    const d = GM.drive, h = d ? d.hour : 8;
     if (f > 0.85) return 'minutes old';
     if (f > 0.6) return 'this hour';
-    if (f > 0.3) return 'earlier this morning';
-    return 'old, from before first light';
+    if (f > 0.3) return h < 11 ? 'earlier this morning' : (h < 16 ? 'from the middle of the day' : 'from earlier this afternoon');
+    return h < 11 ? 'old, from before first light' : 'old, from this morning';
   }
+
+  /* What the print LOOKS like, said in words. Shared by the trail you cut on foot and the
+     crossing you pull up on, because they are the same print and a second wording of it is how
+     one game starts describing a cat's foot two different ways. */
+  const SHAPES = { pad: 'Round pad, four toes, no claw marks — a cat walks with its claws sheathed',
+    cloven: 'Two crescents side by side, pointed at the front — something cloven-hoofed',
+    hoof: 'One solid rounded hoof, no cleft at all',
+    lobed: 'Three lobes behind a broad front, like a clover',
+    round: 'A dinner plate with a ring of nicks round the rim',
+    hand: 'Long toes and a thumb — a hand as much as a foot',
+    sprawl: 'Splayed toes with a drag mark between them',
+    bird: 'Three toes forward, one back' };
 
   /* ---------- reading the sign ---------- */
   TR.canRead = () => !!TR.onTrail;
   /** returns true when it took the keypress */
   TR.read = function () {
+    if (TR.onCross) return readCross();
     const on = TR.onTrail;
     if (!on) return false;
     const t = on.t, sp = t.sp;
     t.read = true;
     const dir = bearing(LD.arrival.x, LD.arrival.z, t.pts[Math.min(on.i + 12, t.pts.length - 1)]);
-    const shape = { pad: 'Round pad, four toes, no claw marks — a cat walks with its claws sheathed',
-      cloven: 'Two crescents side by side, pointed at the front — something cloven-hoofed',
-      hoof: 'One solid rounded hoof, no cleft at all',
-      lobed: 'Three lobes behind a broad front, like a clover',
-      round: 'A dinner plate with a ring of nicks round the rim',
-      hand: 'Long toes and a thumb — a hand as much as a foot',
-      sprawl: 'Splayed toes with a drag mark between them',
-      bird: 'Three toes forward, one back' }[t.foot];
+    const shape = SHAPES[t.foot];
     const easy = GM.cfg.difficulty === 'beginner' || t.g.logged;
     const line = shape + '. ' + Math.round(t.size * 100) + ' cm across, ' + ageWord(t, on.i) + ', heading ' + dir + '.'
       + (easy ? ' ' + sp.name + '.' : ' Work out what it is from the plates before you see it — that is the whole skill.');
@@ -18420,8 +18572,33 @@ void main(){
     return true;
   };
 
+  function readCross() {
+    const c = TR.onCross, d = GM.drive;
+    if (!c) return false;
+    const first = !c.read;
+    c.read = true;
+    if (first) {
+      TR.crossRead++;
+      if (d) { d.score += TR.CROSS_PTS; TR.pts += TR.CROSS_PTS; d.trackPts = (d.trackPts || 0) + TR.CROSS_PTS; }
+    }
+    const dir = bearing(c.x, c.z, { x: c.x + U.hx(c.toA) * 50, z: c.z + U.hz(c.toA) * 50 });
+    const easy = GM.cfg.difficulty === 'beginner' || c.g.logged;
+    const line = SHAPES[c.foot] + '. ' + Math.round(c.size * 100) + ' cm across, ' + crossAge(c, d)
+      + '. It went over the road and away to the ' + dir + '.'
+      + (easy ? ' ' + c.sp.name + '.' : ' Work it out from the plates — and then go that way.')
+      + (first ? ' +' + TR.CROSS_PTS + '.' : '');
+    if (LD.guide) LD.guide.say(line, 14); else LD.ui.toast(line, 'info', 14);
+    return true;
+  }
+
   TR.promptHtml = function () {
     const AR = LD.arrival;
+    const key0 = !(LD.settings.coarse && IN.lastDevice !== 'keys') ? ' <span class="q">' + esc(IN.label('special')) + '</span>' : '';
+    if (TR.onCross) {
+      const c = TR.onCross;
+      const who = (GM.cfg.difficulty === 'beginner' || c.g.logged || c.read) ? esc(c.sp.name) + ' crossed here' : 'Tracks across the road';
+      return '<button type="button" class="board" data-trk="read">' + who + (c.read ? '' : ' · read them') + key0 + '</button>';
+    }
     if (!TR.onTrail || !AR || !AR.on) return '';
     const on = TR.onTrail, t = on.t;
     const key = !(LD.settings.coarse && IN.lastDevice !== 'keys') ? ' <span class="q">' + esc(IN.label('special')) + '</span>' : '';
@@ -18449,21 +18626,35 @@ void main(){
     boot: [[0, 0.17, 0.19, 0.31], [0, -0.27, 0.15, 0.19]],
   };
   /** one print, pressed into the ground at (x,z) facing `ang`, as a flat ring of triangles */
-  function stamp(g, x, z, ang, size, foot, col) {
+  function stamp(g, x, z, ang, size, foot, col, lift) {
     const blobs = PRINT[foot] || PRINT.cloven;
     const ca = Math.cos(ang), sa = Math.sin(ang);
+    /* `lift` is how far above the terrain to press the print. In the bush that is a centimetre
+       and a half; ON A ROAD the surface is its own mesh sitting up to forty centimetres above
+       the terrain (see `road.surfaceLift` in 41-worldgfx.js), and a print at terrain height is
+       simply buried under it -- built correctly, drawn every frame, invisible. */
+    const up = lift === undefined ? 0.015 : lift;
     for (const b of blobs) {
       const bx = x + (b[0] * ca - b[1] * sa) * size, bz = z + (b[0] * sa + b[1] * ca) * size;
       const rx = b[2] * size, rz = b[3] * size;
-      const y = W.heightAt(bx, bz) + 0.015;
+      const y = W.heightAt(bx, bz) + up;
       const c0 = g.vert(bx, y, bz, col);
       const N = 7;
       for (let i = 0; i <= N; i++) {
         const th = i / N * U.TAU;
         const ox = Math.cos(th) * rx, oz = Math.sin(th) * rz;
-        g.vert(bx + ox * ca - oz * sa, W.heightAt(bx + ox * ca - oz * sa, bz + ox * sa + oz * ca) + 0.012, bz + ox * sa + oz * ca, U.mul3(col, 2.3));
+        g.vert(bx + ox * ca - oz * sa, W.heightAt(bx + ox * ca - oz * sa, bz + ox * sa + oz * ca) + up - 0.003, bz + ox * sa + oz * ca, U.mul3(col, 2.3));
       }
-      for (let i = 0; i < N; i++) g.tri(c0, c0 + 1 + i, c0 + 2 + i);
+      /* WOUND THE RIGHT WAY UP. This fan was built clockwise seen from above, and the renderer
+         culls back faces (`setCull(!o.twoSided)` in 10-gfx.js), so every print this routine has
+         ever pressed into the ground was drawn and then thrown away by the GPU -- a draw call a
+         frame, valid geometry, nothing on the screen. It was found by putting a two-metre red
+         disc six metres in front of the camera through this same routine and watching it not
+         appear, then watching it appear the moment culling was turned off. It affects every
+         caller: the trails you cut on foot, the burrow mouths in 90-danger.js and the poacher's
+         boot print. Fixed here rather than by passing `twoSided` at each call site, because the
+         winding is what is wrong. */
+      for (let i = 0; i < N; i++) g.tri(c0, c0 + 2 + i, c0 + 1 + i);
     }
   }
   /** one print, for anything else that needs to press spoor into the ground (burrow mouths).
@@ -18498,18 +18689,61 @@ void main(){
     TR.geom = g.n ? G.geom(g.build()) : null;
     TR.dirty = false;
   }
+  /* The crossings get their OWN mesh rather than joining the trails in one. They are visible
+     under different conditions -- a trail is a thing you find on foot, a crossing is a thing you
+     meet from the vehicle -- and one mesh cannot be drawn under two conditions. */
+  function buildCross() {
+    const g = new Geo();
+    for (const c of TR.cross) {
+      const pts = c.pts;
+      /* A WHOLE GROUP WENT OVER, NOT ONE FOOT. A trail you cut on foot is a single line of prints
+         you are standing on top of; a crossing is read from a seat three metres up and twenty
+         metres back, and the first version drew nine prints at 19 cm each, which is what a zebra
+         really leaves and is also completely invisible from there -- the eye check found Sipho
+         calling tracks on an empty-looking road. What makes a real crossing readable at that
+         distance is that a herd churns a BAND through the sand, so that is what is drawn: one
+         lane per animal up to four, and bigger, because the alternative is sign nobody can see. */
+      const lanes = Math.max(1, Math.min(4, (c.g.members ? c.g.members.length : 1)));
+      const size = Math.max(0.26, c.size * 2.8);
+      for (let L = 0; L < lanes; L++) {
+        const off = (L - (lanes - 1) / 2) * size * 2.4;
+        for (let i = 1; i < pts.length; i++) {
+          const p = pts[i], q = pts[i - 1];
+          const ang = Math.atan2(p.z - q.z, p.x - q.x);
+          const side = (i % 2 ? 1 : -1) * size * 0.5 + off;
+          const px = p.x - Math.sin(ang) * side, pz = p.z + Math.cos(ang) * side;
+          // a crossing on bare road is the clearest sign in the game, and once read, clearer still
+          const dark = (c.read ? 0.2 : 0.26) * (1 - 0.12 * L);
+          stamp(g, px, pz, ang + Math.PI / 2, size, c.foot, [dark * 0.86, dark * 0.72, dark * 0.6], c.lift);
+        }
+      }
+    }
+    if (TR.crossGeom) G.freeGeom(TR.crossGeom);
+    TR.crossGeom = g.n ? G.geom(g.build()) : null;
+    TR.crossDirty = false;
+  }
+
   TR.draw = function () {
     const AR = LD.arrival;
-    if (!GM.drive || !TR.trails.length) return;
-    if (!(AR && AR.on && AR.mode === 'roam')) return;      // spoor is a thing you find on foot
-    TR.buildT = (TR.buildT || 0) - 0.016;
-    if ((TR.dirty && TR.buildT <= 0) || !TR.geom) { build(); TR.buildT = 0.5; }
-    if (TR.geom) G.mesh(TR.geom, null, { normal: 2, offset: 1.2, wrap: 0.6 });
+    if (!GM.drive) return;
+    const afoot = !!(AR && AR.on && AR.mode === 'roam');
+    if (afoot) {
+      if (!TR.trails.length) return;
+      TR.buildT = (TR.buildT || 0) - 0.016;
+      if ((TR.dirty && TR.buildT <= 0) || !TR.geom) { build(); TR.buildT = 0.5; }
+      if (TR.geom) G.mesh(TR.geom, null, { normal: 2, offset: 1.2, wrap: 0.6 });
+      return;
+    }
+    if (AR && AR.on) return;                               // walking up to a sighting, not driving
+    if (!TR.cross.length) return;
+    if (TR.crossDirty || !TR.crossGeom) buildCross();
+    if (TR.crossGeom) G.mesh(TR.crossGeom, null, { normal: 2, offset: 1.2, wrap: 0.6 });
   };
 
   TR.summary = function (d) {
-    if (!d || !TR.found) return null;
-    return { found: TR.found, followed: TR.followed, pts: d.trackPts || 0 };
+    if (!d || !(TR.found || TR.crossFound)) return null;
+    return { found: TR.found, followed: TR.followed, pts: d.trackPts || 0,
+      crossFound: TR.crossFound, crossRead: TR.crossRead, crossTracked: TR.crossTracked };
   };
 })();
 /* ==== src/90-danger.js — cover, the charge, and the bush scenarios that teach you to read it ====
