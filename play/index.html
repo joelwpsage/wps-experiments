@@ -25519,13 +25519,13 @@ void main(){
    *  ILLUSTRATIVE: chosen to be plausible for the kit class, not measured on any WPS device. */
   const SPEC = {
     cam: { name: 'AI camera trap', short: 'Camera', range: 30, vrange: 30, fov: 50, pPerson: 0.17, pVehicle: 0.6,
-      classify: true, needsLink: true, thicketCut: 0.6,
+      classify: true, needsLink: true, thicketCut: 0.6, cost: 650, run: 120,
       blurb: 'Sees about 30 m in a 50° cone, day or night (IR). On-board AI says person, vehicle or animal, so animals never raise an alarm. Needs a radio path to the lodge, or its pictures wait on the SD card until morning.' },
     rad: { name: 'Rad box', short: 'Rad box', range: 60, vrange: 120, fov: 360, pPerson: 0.12, pVehicle: 0.5,
-      classify: false, needsLink: false, relay: true, thicketCut: 0,
+      classify: false, needsLink: false, relay: true, thicketCut: 0, cost: 900, run: 90,
       blurb: 'Sandbox assumption: a radio-linked ground sensor. Feels movement all round it (60 m for people, 120 m for vehicles) but cannot tell a person from an animal, so it reports “motion”, and animals set it off. Doubles as a radio relay: it links cameras within 1.5 km.' },
     mast: { name: 'Thermal mast', short: 'Mast', range: 450, vrange: 900, fov: 100, pPerson: 0.08, pVehicle: 0.4,
-      classify: true, needsLink: false, los: true, thicketCut: 0.7,
+      classify: true, needsLink: false, los: true, thicketCut: 0.7, cost: 28000, run: 2400,
       blurb: 'A long-range thermal camera on a 12 m mast with its own backhaul. Sees 450 m (vehicles 900 m) in a 100° arc, but only where the ground and the trees let it — hills and thicket block it.' },
   };
   const RESP = {
@@ -25533,6 +25533,19 @@ void main(){
     gate: { name: 'Gate team', long: 'the gate team', speed: 4, mobilise: 60, area: 800 },
     control: { name: 'Control room', long: 'the control room (log only)', speed: 0 },
   };
+  /* THERE IS ONE APU, AND IT CAN ONLY BE IN ONE PLACE.
+     Until 28 December every alert raised its own response, from the lodge, instantly, however
+     many were already running — so a layout that raised twenty alerts a night "stopped"
+     everybody, and the false-alarm count was a line of text with no consequence attached. That
+     is the single way this sandbox most flattered a noisy layout, and it is the opposite of the
+     thing it exists to show: a call-out for a kudu is not a rounding error, it is the only
+     vehicle you have, driving away from the fence for forty minutes.
+     So a team is a unit with a clock. It is busy from the moment it is tasked until it is back
+     at base, and an alert that arrives while it is out WAITS. If it is still worth going to
+     when the team frees up it goes then, late; if the intruder has gone or the alert has gone
+     cold it is dropped and says so. STALE is how long an alert is still worth driving to. */
+  const STALE = 20 * 60;
+  const ON_SCENE = 10 * 60;      // how long a team spends looking around before heading back
   const ATOMS = {
     what: { people: 'people on foot', vehicle: 'a vehicle', motion: 'any movement' },
     where: { anywhere: 'anywhere', gate: 'near a gate', lodge: 'near the lodge', water: 'near water', fence: 'along the fence' },
@@ -25555,6 +25568,21 @@ void main(){
     return h / 4294967296;
   }
   const fenceDist = (x, z) => { const b = W.HALF - FENCE_IN; return Math.min(b - Math.abs(x), b - Math.abs(z)); };
+
+  /* ---------------- money ----------------
+     The sandbox had no cost in it at all, so forty masts beat everything and "which layout is
+     better" was a question with a trivial answer. A reserve does not ask which layout is better.
+     It asks where this year's money goes. Put a price on the kit and the comparison becomes the
+     real one — and the greedy search becomes "what is the best thing I can still afford",
+     which is a different and much more interesting answer.
+     EVERY FIGURE IS ILLUSTRATIVE, like every other number in this file. They are plausible
+     orders of magnitude for the class of kit, not quotes, and not what WPS pays for anything. */
+  const money = (n) => '$' + Math.round(n).toLocaleString();
+  function cost(layout) {
+    let capital = 0, annual = 0; const n = { cam: 0, rad: 0, mast: 0 };
+    for (const q of layout || []) { const sp = SPEC[q.type]; if (!sp) continue; capital += sp.cost; annual += sp.run; n[q.type]++; }
+    return { capital, annual, n, total1: capital + annual, total5: capital + annual * 5 };
+  }
 
   /* ---------------- per-reserve geography the sandbox needs ---------------- */
   let GEO = null;   // rebuilt when the reserve changes
@@ -25834,30 +25862,56 @@ void main(){
         alerts.push({ rule: r.id, tell: r.tell, d, t: d.rt });
       }
     }
-    // responses
+    /* responses — one team, one place at a time (see STALE above).
+       Alerts are already in time order, so a single pass over them IS the night as the control
+       room lived it. Each team carries `freeAt`: the moment it is back at base and can be sent
+       somewhere else. */
     const byId = {}; for (const it of night) byId[it.id] = it;
+    const teams = {};
+    const teamFor = (key, base) => teams[key] || (teams[key] = { freeAt: -1e9, base, outs: 0, wasted: 0, held: 0 });
     for (const a of alerts) {
       const R = RESP[a.tell];
       if (a.tell === 'control' || a.t >= MORNING) { a.resp = null; continue; }
-      let base = { x: g.camp.x, z: g.camp.z, name: 'the lodge' };
+      let base = { x: g.camp.x, z: g.camp.z, name: 'the lodge' }, key = 'apu';
       if (a.tell === 'gate') {
         let gt = null, bd = 1e9; for (const x of g.gates) { const dd = U.dist(x.x, x.z, a.d.x, a.d.z); if (dd < bd) { bd = dd; gt = x; } }
         if (!gt || bd > R.area) { a.resp = { out: true }; continue; }
-        base = { x: gt.x, z: gt.z, name: gt.name };
+        base = { x: gt.x, z: gt.z, name: gt.name }; key = 'gate/' + gt.name;
       }
-      const hit = a.d.intr ? intercept(base, R.speed, a.t, R.mobilise, byId[a.d.intr]) : null;
-      a.resp = { base, go: a.t + R.mobilise, hit, wasted: !a.d.intr };
+      const T = teamFor(key, base);
+      const start = Math.max(a.t, T.freeAt), waited = start - a.t;
+      if (waited > 0 && (waited > STALE || start >= MORNING)) {
+        // the team was out when this came in and it was cold by the time they were back
+        T.held++;
+        a.resp = { base, busy: true, waited, freeAt: T.freeAt, dropped: true };
+        continue;
+      }
+      const it = a.d.intr ? byId[a.d.intr] : null;
+      const hit = intercept(base, R.speed, start, R.mobilise, it);
+      // when they are back at base and can be sent anywhere else
+      const far = hit ? U.dist(base.x, base.z, hit.x, hit.z) : U.dist(base.x, base.z, a.d.x, a.d.z);
+      const there = hit ? hit.t : start + R.mobilise + far / R.speed;
+      T.freeAt = there + ON_SCENE + far / Math.max(1, R.speed);
+      T.outs++; if (!a.d.intr) T.wasted++;
+      a.resp = { base, go: start + R.mobilise, hit, wasted: !a.d.intr, waited, busy: waited > 0, backAt: T.freeAt };
     }
     // outcomes per intruder
     const outcome = night.map((it) => {
       const mine = dets.filter((d) => d.intr === it.id), al = alerts.filter((a) => a.d.intr === it.id);
       const hits = al.filter((a) => a.resp && a.resp.hit).sort((a, b) => a.resp.hit.t - b.resp.hit.t);
+      // the alerts that SHOULD have put somebody in a vehicle, whatever happened next
+      const disp = al.filter((a) => a.tell !== 'control' && a.t < MORNING && !(a.resp && a.resp.out));
       let state = 'unseen';
       if (hits.length) state = 'caught';
-      else if (al.some((a) => a.t < MORNING && a.tell !== 'control')) state = 'alerted';
+      // 'nobody' is new, and it is the whole point of giving the teams a clock: Warden saw
+      // them, a rule fired, the control room wanted somebody sent — and every team was already
+      // out. Without its own state it used to read as 'alerted, not reached', which blames the
+      // distance for something that was really a queue.
+      else if (disp.length && disp.every((a) => a.resp && a.resp.dropped)) state = 'nobody';
+      else if (disp.length) state = 'alerted';
       else if (mine.some((d) => !d.late)) state = 'seen';
       else if (mine.length) state = 'late';
-      return { it, state, firstSeen: mine.length ? Math.min(...mine.map((d) => d.t)) : null, firstAlert: al.length ? Math.min(...al.map((a) => a.t)) : null, hit: hits.length ? hits[0] : null, dets: mine.length };
+      return { it, state, firstSeen: mine.length ? Math.min(...mine.map((d) => d.t)) : null, firstAlert: al.length ? Math.min(...al.map((a) => a.t)) : null, hit: hits.length ? hits[0] : null, dets: mine.length, held: disp.filter((a) => a.resp && a.resp.dropped).length };
     });
     const m = {
       intruders: night.length,
@@ -25866,15 +25920,20 @@ void main(){
       inTime: outcome.filter((o) => o.state !== 'unseen' && o.state !== 'late').length,
       late: outcome.filter((o) => o.state === 'late').length,
       unseen: outcome.filter((o) => o.state === 'unseen').length,
-      falseCallouts: alerts.filter((a) => a.d.animal && a.tell !== 'control' && a.t < MORNING).length,
+      noTeam: outcome.filter((o) => o.state === 'nobody').length,
+      falseCallouts: alerts.filter((a) => a.d.animal && a.resp && !a.resp.dropped && !a.resp.out).length,
       falseLogged: alerts.filter((a) => a.d.animal).length,
+      // what the teams actually did, which is the budget nobody was counting
+      callouts: alerts.filter((a) => a.resp && !a.resp.dropped && !a.resp.out).length,
+      held: alerts.filter((a) => a.resp && a.resp.dropped).length,
       sensors: layout.length,
+      capital: cost(layout).capital, annual: cost(layout).annual,
     };
-    return { seed, night, dets, alerts, outcome, m, links: lk };
+    return { seed, night, dets, alerts, outcome, m, links: lk, teams };
   }
   /** many nights, same seeds for every layout -- the fair comparison */
   function batch(layout, rules, seeds) {
-    const sum = { intruders: 0, caught: 0, detected: 0, inTime: 0, late: 0, unseen: 0, falseCallouts: 0 };
+    const sum = { intruders: 0, caught: 0, detected: 0, inTime: 0, late: 0, unseen: 0, noTeam: 0, falseCallouts: 0, callouts: 0, held: 0 };
     for (const s of seeds) { const r = simulate(layout, rules, s); for (const k in sum) sum[k] += r.m[k]; }
     return sum;
   }
@@ -25955,12 +26014,17 @@ void main(){
     slot: 'A', layouts: { A: [], B: [] }, names: { A: 'A — the obvious places', B: 'B — linked, plus a mast' }, rules: DEFAULT_RULES(),
     seed: 1, tool: 'select', sel: null, t: 0, playing: false, result: null, tab: 'build',
     view: { cx: 0, cz: 0, s: 1 }, compare: null, suggest: null,
+    /* A BUDGET THAT WARNS AND DOES NOT BLOCK. Refusing to place a sensor would make the point
+       by taking the toy away; showing the overspend makes it by letting somebody build the
+       layout they wanted and then look at what it costs. The default is roughly one mast, or
+       thirty cameras — deliberately a number that forces a choice. */
+    budget: 30000,
   };
   const storeKey = () => 'warden-sandbox-' + W.MAP.id;
-  function save() { try { localStorage.setItem(storeKey(), JSON.stringify({ layouts: S.layouts, names: S.names, rules: S.rules, seed: S.seed, nextId })); } catch (e) { /* private mode */ } }
+  function save() { try { localStorage.setItem(storeKey(), JSON.stringify({ layouts: S.layouts, names: S.names, rules: S.rules, seed: S.seed, budget: S.budget, nextId })); } catch (e) { /* private mode */ } }
   function load() {
     let d = null; try { d = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { d = null; }
-    if (d && d.layouts) { S.layouts = d.layouts; S.names = d.names || S.names; S.rules = d.rules || DEFAULT_RULES(); S.seed = d.seed || 1; nextId = Math.max(d.nextId || 1, ...[...d.layouts.A, ...d.layouts.B].map((s) => s.id + 1), 1); }
+    if (d && d.layouts) { S.layouts = d.layouts; S.names = d.names || S.names; S.rules = d.rules || DEFAULT_RULES(); S.seed = d.seed || 1; S.budget = typeof d.budget === 'number' ? d.budget : 30000; nextId = Math.max(d.nextId || 1, ...[...d.layouts.A, ...d.layouts.B].map((s) => s.id + 1), 1); }
     else { nextId = 1; S.layouts = { A: layoutObvious(), B: layoutLinked() }; S.rules = DEFAULT_RULES(); S.seed = 1; }
   }
   const L = () => S.layouts[S.slot];
@@ -26007,7 +26071,13 @@ void main(){
 #warden .log li:hover{background:var(--paper-2)}
 #warden .log li.past{opacity:1}#warden .log li.future{opacity:.45}
 #warden .pill{display:inline-block;font:700 .72rem var(--display);letter-spacing:.05em;text-transform:uppercase;padding:.05rem .4rem;border-radius:2px;color:#fff}
-#warden .p-wasted{background:#7a5c12}#warden .p-caught{background:#2b7438}#warden .p-alerted{background:#0b7c8f}#warden .p-seen{background:#8a5800}#warden .p-late{background:#7648b3}#warden .p-unseen{background:#b0271f}
+#warden .p-wasted{background:#7a5c12}#warden .p-caught{background:#2b7438}#warden .p-alerted{background:#0b7c8f}#warden .p-seen{background:#8a5800}#warden .p-late{background:#7648b3}#warden .p-unseen{background:#b0271f}#warden .p-nobody{background:#8f3f6b}
+/* the budget bar. It fills to the budget and turns when it is past it -- the same shape as the
+   record panel's progress bar, but this one is allowed to be in the wrong. */
+#warden .bar{height:11px;background:var(--paper-3);border:1px solid var(--line);border-radius:2px;overflow:hidden;margin:.3rem 0 .5rem}
+#warden .bar i{display:block;height:100%;background:var(--accent)}
+#warden .bar.over i{background:var(--bad)}
+#warden input[type=number]{font:inherit;padding:.2rem .35rem;border:1.5px solid var(--line);border-radius:2px;background:var(--paper);color:inherit}
 #warden table{width:100%;border-collapse:collapse;font-size:.9rem}
 #warden th,#warden td{text-align:right;padding:.3rem .35rem;border-bottom:1px solid var(--line)}
 #warden th:first-child,#warden td:first-child{text-align:left}
@@ -26288,6 +26358,20 @@ void main(){
         + '<p class="fine">Pick a sensor and click the map to place it — keep the button held and drag to aim it. Drag a sensor to move it; Shift-drag, Shift-scroll or <kbd>[</kbd> <kbd>]</kbd> to turn it; <kbd>Delete</kbd> removes it. Drag empty ground to pan, scroll to zoom.</p>'
         + '<p><strong>' + counts.cam + '</strong> cameras · <strong>' + counts.rad + '</strong> rad boxes · <strong>' + counts.mast + '</strong> masts'
         + (lost ? '<br><span style="color:var(--warn)">⚠ ' + lost + ' camera' + (lost > 1 ? 's have' : ' has') + ' no radio path to the lodge — marked “!”. What they see waits on the SD card until morning.</span>' : '') + '</p>'
+        + (function () {
+          /* THE PRICE OF WHAT IS ON THE MAP. The bar is the point: a mast is forty-three
+             cameras' worth of money, and that is a sentence nobody believes until the bar
+             jumps. Over budget warns and does not block — see S.budget. */
+          const c = cost(L()), over = c.capital - S.budget, pc = S.budget > 0 ? Math.min(100, Math.round(100 * c.capital / S.budget)) : 0;
+          return '<h3>What this costs</h3>'
+            + '<p><strong>' + money(c.capital) + '</strong> to buy · <strong>' + money(c.annual) + '</strong> a year to keep running'
+            + '<br><span class="fine">' + money(c.total5) + ' over five years.</span></p>'
+            + '<div class="bar' + (over > 0 ? ' over' : '') + '"><i style="width:' + pc + '%"></i></div>'
+            + '<label class="fine">Budget <input id="wd-budget" type="number" min="0" step="1000" value="' + S.budget + '" style="width:7.5rem"></label>'
+            + (over > 0
+              ? '<p style="color:var(--warn)"><strong>' + money(over) + ' over.</strong> Nothing stops you — but a layout you cannot buy is not a plan. Try it the other way round: set the budget first, then see how far it goes.</p>'
+              : '<p class="fine">' + money(S.budget - c.capital) + ' left. A camera is ' + money(SPEC.cam.cost) + ', a rad box ' + money(SPEC.rad.cost) + ', a mast ' + money(SPEC.mast.cost) + ' — so one mast is about ' + Math.round(SPEC.mast.cost / SPEC.cam.cost) + ' cameras. Illustrative figures, not quotes, and not what anybody pays.</p>');
+        })()
         + (q ? '<div class="card"><strong>' + esc(SPEC[q.type].name) + ' #' + q.id + '</strong> · ' + (lk[q.id] && lk[q.id].ok ? 'linked via ' + esc(lk[q.id].via === 'lodge' ? 'the lodge' : lk[q.id].via === 'own backhaul' ? 'its own backhaul' : 'rad box #' + lk[q.id].via) : '<span style="color:var(--warn)">no radio link</span>')
           + (SPEC[q.type].fov < 360 ? '<br><label class="fine">Facing <input class="hd" type="range" min="0" max="359" step="1" value="' + Math.round(((q.h || 0) / U.DEG + 360) % 360) + '" data-heading></label>' : '')
           + '<p class="fine">' + esc(SPEC[q.type].blurb) + '</p><button class="btn danger" type="button" data-del>Remove</button></div>' : '')
@@ -26305,6 +26389,10 @@ void main(){
         + '<h3>Kit</h3>' + ['cam', 'rad', 'mast'].map((k) => '<p class="fine"><strong>' + esc(SPEC[k].name) + '.</strong> ' + esc(SPEC[k].blurb) + '</p>').join('')
         + '<h3>This layout</h3><div class="row"><button class="btn" type="button" data-copy>Copy ' + S.slot + ' → ' + (S.slot === 'A' ? 'B' : 'A') + '</button> <button class="btn" type="button" data-clear>Clear ' + S.slot + '</button> <button class="btn" type="button" data-reset>Reset both</button></div>';
       body.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { S.tool = b.dataset.tool; panel(); }));
+      const bud = body.querySelector('#wd-budget');
+      // on `change`, not `input`: re-rendering the panel under a half-typed number takes the
+      // field's focus away mid-keystroke, which makes it impossible to type 30000
+      if (bud) bud.addEventListener('change', () => { S.budget = Math.max(0, Math.round(+bud.value || 0)); save(); panel(); });
       const mineBtn = body.querySelector('[data-mine]'); if (mineBtn) mineBtn.addEventListener('click', importMine);
       const hd = body.querySelector('[data-heading]'); if (hd) hd.addEventListener('input', () => { q.h = +hd.value * U.DEG; S.result = null; draw(); }), hd.addEventListener('change', rerun);
       const del = body.querySelector('[data-del]'); if (del) del.addEventListener('click', () => { S.layouts[S.slot] = L().filter((x) => x !== q); S.sel = null; rerun(); });
@@ -26332,9 +26420,10 @@ void main(){
       const m = R.m;
       const stat = (n, t) => '<div class="stat"><b>' + n + '</b><span>' + t + '</span></div>';
       body.innerHTML = '<h3>Night ' + S.seed + ' · layout ' + S.slot + '</h3>'
-        + '<div class="stats">' + stat(m.caught + '/' + m.intruders, 'stopped') + stat(m.inTime, 'known about in time') + stat(m.late, 'seen, but only on the SD card') + stat(m.unseen, 'never seen') + stat(m.falseCallouts, 'callouts for an animal') + stat(m.falseLogged, 'animal alarms logged') + '</div>'
-        + '<h3>Who came in</h3>' + R.outcome.map((o) => '<div class="card"><span class="pill p-' + o.state + '">' + ({ caught: 'stopped', alerted: 'alerted, not reached', seen: 'seen, no rule fired', late: 'seen too late', unseen: 'never seen' })[o.state] + '</span> <strong>' + esc(o.it.label) + '</strong><br><span class="fine">In at ' + clock(o.it.t0) + (o.it.gate ? ' through ' + esc(o.it.gate) : ' over the fence') + ', heading for ' + esc(o.it.target || 'the interior') + ', out at ' + clock(o.it.t1) + '.'
-          + (o.firstSeen !== null ? ' First seen ' + clock(o.firstSeen) + '.' : '') + (o.hit ? ' Stopped at ' + clock(o.hit.resp.hit.t) + ' by ' + RESP[o.hit.tell].long + '.' : '') + '</span>'
+        + '<div class="stats">' + stat(m.caught + '/' + m.intruders, 'stopped') + stat(m.inTime, 'known about in time') + stat(m.noTeam, 'nobody free to send') + stat(m.late, 'seen, but only on the SD card') + stat(m.unseen, 'never seen') + stat(m.falseCallouts, 'callouts for an animal') + '</div>'
+        + '<h3>Who came in</h3>' + R.outcome.map((o) => '<div class="card"><span class="pill p-' + o.state + '">' + ({ caught: 'stopped', nobody: 'nobody free to send', alerted: 'alerted, not reached', seen: 'seen, no rule fired', late: 'seen too late', unseen: 'never seen' })[o.state] + '</span> <strong>' + esc(o.it.label) + '</strong><br><span class="fine">In at ' + clock(o.it.t0) + (o.it.gate ? ' through ' + esc(o.it.gate) : ' over the fence') + ', heading for ' + esc(o.it.target || 'the interior') + ', out at ' + clock(o.it.t1) + '.'
+          + (o.firstSeen !== null ? ' First seen ' + clock(o.firstSeen) + '.' : '') + (o.hit ? ' Stopped at ' + clock(o.hit.resp.hit.t) + ' by ' + RESP[o.hit.tell].long + '.' : '')
+          + (o.held ? ' <span style="color:var(--warn)">' + o.held + ' alert' + (o.held > 1 ? 's' : '') + ' about them came in while every team was already out.</span>' : '') + '</span>'
           + ' <button class="btn small" type="button" data-jump="' + (o.it.t0) + '">Watch</button></div>').join('')
         + (R.night.length ? '' : '<p>No one came in tonight. Try another night.</p>')
         + (function () {
@@ -26342,18 +26431,28 @@ void main(){
              a sensor network is also judged on what it costs when it is wrong, and that cost is
              a crew in a vehicle at 2am. The data was already here -- resp.wasted is set for any
              alert with no intruder behind it -- it had just never been said out loud. */
-          const outs = R.alerts.filter((a) => a.tell !== 'control' && a.t < MORNING && a.resp && !a.resp.out);
-          if (!outs.length) return '<h3>The team\u2019s night</h3><p class="fine">Nobody was sent out. Either nothing reached a rule that tells somebody, or everything that did was read off a card at dawn.</p>';
+          const live = R.alerts.filter((a) => a.tell !== 'control' && a.t < MORNING && a.resp && !a.resp.out);
+          const outs = live.filter((a) => !a.resp.dropped), held = live.filter((a) => a.resp.dropped);
+          if (!live.length) return '<h3>The team\u2019s night</h3><p class="fine">Nobody was sent out. Either nothing reached a rule that tells somebody, or everything that did was read off a card at dawn.</p>';
           const bad = outs.filter((a) => a.resp.wasted).length, good = outs.length - bad;
           return '<h3>The team\u2019s night</h3>'
-            + '<p><strong>' + outs.length + '</strong> call-out' + (outs.length > 1 ? 's' : '') + '. '
+            + '<p><strong>' + outs.length + '</strong> call-out' + (outs.length === 1 ? '' : 's') + '. '
             + good + ' for a person or a vehicle, '
-            + (bad ? '<span style="color:var(--warn)">' + bad + ' for an animal</span>' : '0 for an animal') + '.</p>'
-            + '<ul class="log">' + outs.map((a) => '<li data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + clock(a.t) + '</strong> '
-              + esc(RESP[a.tell].name) + ' out \u2014 '
-              + (a.resp.wasted ? '<span class="pill p-wasted">an animal</span>'
-                : a.resp.hit ? '<span class="pill p-caught">stopped them ' + clock(a.resp.hit.t) + '</span>'
-                : '<span class="pill p-alerted">did not reach them</span>') + '</li>').join('') + '</ul>'
+            + (bad ? '<span style="color:var(--warn)">' + bad + ' for an animal</span>' : '0 for an animal') + '.'
+            + (held.length ? ' <span style="color:var(--warn)"><strong>' + held.length + '</strong> alert' + (held.length === 1 ? '' : 's') + ' had nobody to send.</span>' : '') + '</p>'
+            + '<ul class="log">' + live.map((a) => '<li data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + clock(a.t) + '</strong> '
+              + (a.resp.dropped
+                ? '<span class="pill p-nobody">nobody free</span> \u2014 ' + esc(RESP[a.tell].name) + ' was out until ' + clock(Math.min(NIGHT, a.resp.freeAt)) + ', ' + Math.round(a.resp.waited / 60) + ' min later, and by then it was cold'
+                /* The bold time on every row is when the ALERT came in, so a row that merely
+                   said "APU out (after waiting 15 min)" read as if they left at the bold time.
+                   Where there was a wait, say the hour they actually rolled. */
+                : esc(RESP[a.tell].name) + (a.resp.busy ? ' held ' + Math.round(a.resp.waited / 60) + ' min for a free team, out at ' + clock(a.resp.go - RESP[a.tell].mobilise) : ' out') + ' \u2014 '
+                  + (a.resp.wasted ? '<span class="pill p-wasted">an animal</span>'
+                    : a.resp.hit ? '<span class="pill p-caught">stopped them ' + clock(a.resp.hit.t) + '</span>'
+                      : '<span class="pill p-alerted">did not reach them</span>')) + '</li>').join('') + '</ul>'
+            + (held.length
+              ? '<p class="fine"><strong>This is the cost of a noisy rule, and it is not the fuel.</strong> There is one APU and one team at each gate. While a vehicle is out it cannot be sent anywhere else, and an alert that arrives meanwhile waits \u2014 if it is still worth driving to twenty minutes later they go then, late; if not it is dropped. A layout that cries wolf does not just waste a night, it spends the only team you have.</p>'
+              : '')
             + (bad
               ? '<p class="fine">Each of those is a crew and a vehicle out in the dark for a kudu. A rule that never misses a person will also wake them for one \u2014 that trade is the <em>what</em> of each rule, in <strong>Rules</strong>. A camera tells people from animals on board; a rad box cannot, so everything it feels is \u201cmovement\u201d.</p>'
               /* Zero is not one fact. No rad box at all is a different reason from a rule that
@@ -26378,10 +26477,11 @@ void main(){
       body.innerHTML = '<h3>A against B</h3><p class="fine">Both layouts face the <em>same</em> invented nights — same intruders, same routes, same times — with your current rules. That is what lets a difference be about the layouts and not about luck.</p>'
         + '<button class="btn primary" type="button" data-cmp>Run 30 nights on both</button>'
         + (C ? cmpTable(C) : '')
-        + '<h3>Where should the next one go?</h3><p class="fine">Tries a sensor at about forty-five spots along the routes intruders actually took over 12 nights, keeps whichever adds the most stops, and shows it on the map. A plain search, not AI — and it can only find what the invented intruders do.</p>'
-        + '<div class="row"><button class="btn" type="button" data-sug="cam">Next camera for ' + S.slot + '</button> <button class="btn" type="button" data-sug="rad">Next rad box for ' + S.slot + '</button></div>'
+        + '<h3>What should I buy next?</h3><p class="fine">Tries a sensor at about forty-five spots along the routes intruders actually took over 12 nights and keeps whichever helps most. <strong>Best value</strong> weighs the improvement against the price and will not suggest something the budget cannot cover; the other two answer “where would one of these go”, whatever it costs. A plain search, not AI — and it can only find what the invented intruders do.</p>'
+        + '<div class="row"><button class="btn primary" type="button" data-sug="any">Best value for ' + S.slot + '</button> <button class="btn" type="button" data-sug="cam">A camera</button> <button class="btn" type="button" data-sug="rad">A rad box</button></div>'
+        + '<p class="fine">' + money(cost(L()).capital) + ' of ' + money(S.budget) + ' spent on ' + S.slot + '.</p>'
         + (S.suggest ? '<div class="card">' + S.suggest.html + (S.suggest.q ? ' <button class="btn small" type="button" data-keep>Add it</button>' : '') + '</div>' : '');
-      body.querySelector('[data-cmp]').addEventListener('click', () => { body.querySelector('[data-cmp]').textContent = 'Running…'; setTimeout(() => { const seeds = Array.from({ length: 30 }, (_, i) => 1000 + i); S.compare = { n: 30, A: batch(S.layouts.A, S.rules, seeds), B: batch(S.layouts.B, S.rules, seeds), ca: S.layouts.A.length, cb: S.layouts.B.length }; panel(); }, 20); });
+      body.querySelector('[data-cmp]').addEventListener('click', () => { body.querySelector('[data-cmp]').textContent = 'Running…'; setTimeout(() => { const seeds = Array.from({ length: 30 }, (_, i) => 1000 + i); S.compare = { n: 30, A: batch(S.layouts.A, S.rules, seeds), B: batch(S.layouts.B, S.rules, seeds), ca: S.layouts.A.length, cb: S.layouts.B.length, $a: cost(S.layouts.A), $b: cost(S.layouts.B) }; panel(); }, 20); });
       body.querySelectorAll('[data-sug]').forEach((b) => b.addEventListener('click', () => { b.textContent = 'Searching…'; setTimeout(() => { S.suggest = suggest(b.dataset.sug); panel(); draw(); flash(); }, 20); }));
       const keep = body.querySelector('[data-keep]'); if (keep) keep.addEventListener('click', () => { L().push(S.suggest.q); S.sel = S.suggest.q.id; S.suggest = null; rerun(); });
     }
@@ -26400,29 +26500,65 @@ void main(){
       + row('Known about in time', C.A.inTime, C.B.inTime, 1)
       + row('Seen only on the SD card', C.A.late, C.B.late, -1)
       + row('Never seen', C.A.unseen, C.B.unseen, -1)
+      + row('Nobody free to send', C.A.noTeam, C.B.noTeam, -1)
       + row('Callouts for an animal', C.A.falseCallouts, C.B.falseCallouts, -1)
+      + row('Call-outs in all', C.A.callouts, C.B.callouts, 0)
       + row('Sensors', C.ca, C.cb, 0)
-      + '</tbody></table><p class="fine">Small numbers: 30 nights is well under a hundred intruders, so a difference of one or two is noise. Look for a gap that holds when you change the rules and run it again.</p>';
+      /* The money rows are why this table is now a decision and not a scoreboard. The last one
+         is the only row that puts the two halves together: a layout that stops more for more
+         money has not been shown to be better until you say how much more. */
+      + (C.$a ? row('To buy', C.$a.capital, C.$b.capital, -1, money)
+        + row('A year to run', C.$a.annual, C.$b.annual, -1, money)
+        + row('Capital per stop', C.A.caught ? Math.round(C.$a.capital / C.A.caught) : 0, C.B.caught ? Math.round(C.$b.capital / C.B.caught) : 0, -1, (v) => (v ? money(v) : '\u2014')) : '')
+      + '</tbody></table><p class="fine">Small numbers: 30 nights is well under a hundred intruders, so a difference of one or two is noise. Look for a gap that holds when you change the rules and run it again. <strong>Capital per stop</strong> is the buy price over the intruders stopped across those nights \u2014 rough on counts this small, and it is here to stop \u201cit caught one more\u201d settling an argument on its own.</p>';
   }
-  /** greedy: which single new sensor adds the most stops (then most in-time detections)? */
+  /** greedy: which single new sensor is the best thing to buy next?
+      `type` is a kit id, or 'any' to let the money decide between all three.
+      WHAT CHANGED WITH THE BUDGET. The old version asked which sensor adds the most stops, and
+      the answer was always a mast, because a mast is enormous and nothing here cost anything.
+      With prices on the kit, 'any' ranks by what the improvement COSTS, which is the question a
+      reserve actually has, and it will not propose something the remaining budget cannot buy. */
   function suggest(type) {
     const seeds = Array.from({ length: 12 }, (_, i) => 2000 + i);
     const base = batch(L(), S.rules, seeds);
+    const spent = cost(L()).capital, left = S.budget - spent;
+    /* ONLY "best value" IS BOUND BY THE BUDGET. Asking for a camera is asking where a camera
+       would go; refusing to answer because the money has run out would be answering a question
+       nobody asked. It says what it would cost, and whether that busts the budget, and leaves
+       the decision where it belongs. */
+    const types = type === 'any' ? ['cam', 'rad', 'mast'] : [type];
+    const afford = type === 'any' ? types.filter((k) => SPEC[k].cost <= left) : types;
+    if (!afford.length) {
+      const cheapest = types.map((k) => SPEC[k]).sort((a, b) => a.cost - b.cost)[0];
+      return { html: 'Nothing fits what is left of the budget. You have spent <strong>' + money(spent) + '</strong> of ' + money(S.budget) + ', and the cheapest thing here is a ' + esc(cheapest.name.toLowerCase()) + ' at ' + money(cheapest.cost) + '. Raise the budget in <strong>Build</strong>, take something off the map, or ask for a camera or a rad box anyway and see what it would cost.' };
+    }
     const cands = [];
     for (const sd of seeds) for (const it of nightOf(sd)) for (let k = 3; k < it.pts.length - 3; k += Math.max(3, Math.floor(it.pts.length / 5))) cands.push(it.pts[k]);
     const pick = cands.filter((_, i) => i % Math.max(1, Math.ceil(cands.length / 45)) === 0);
     let best = null;
-    for (const p of pick) {
-      const off = type === 'cam' ? 18 : 0, a = h01(p.x | 0, p.z | 0, 5, 5) * U.TAU;
+    for (const k of afford) for (const p of pick) {
+      const off = k === 'cam' ? 18 : 0, a = h01(p.x | 0, p.z | 0, 5, 5) * U.TAU;
       const x = p.x + Math.sin(a) * off, z = p.z - Math.cos(a) * off;
-      const q = { id: 900000 + cands.indexOf(p), type, x: Math.round(x), z: Math.round(z), h: U.headingTo(p.x - x, p.z - z) };
+      const q = { id: 900000 + cands.indexOf(p), type: k, x: Math.round(x), z: Math.round(z), h: U.headingTo(p.x - x, p.z - z) };
       const r = batch(L().concat([q]), S.rules, seeds);
-      const score = (r.caught - base.caught) * 10 + (r.inTime - base.inTime) - r.falseCallouts * 0.3;
-      if (!best || score > best.score) best = { q, score, r };
+      // the improvement, in the same shape as before: stops first, then knowing in time, less
+      // the cost of waking a crew for an animal
+      const gain = (r.caught - base.caught) * 10 + (r.inTime - base.inTime) - (r.falseCallouts - base.falseCallouts) * 0.3;
+      // ...and, when the money is choosing, per ten thousand dollars of it
+      const score = type === 'any' ? gain / (SPEC[k].cost / 10000) : gain;
+      if (gain > 0 && (!best || score > best.score)) best = { q, score, gain, r, k };
     }
-    if (!best || best.score <= 0) return { html: 'Nothing a single ' + SPEC[type].name.toLowerCase() + ' could add showed up over 12 nights. Often that means the sensors you have cannot reach the lodge — try a rad box.' };
-    const q = mk(type, best.q.x, best.q.z, best.q.h);
-    return { q, html: '<strong>Here</strong> (flashing on the map): over 12 nights it takes stops from ' + base.caught + ' to ' + best.r.caught + ' and in-time detections from ' + base.inTime + ' to ' + best.r.inTime + '.' };
+    if (!best) {
+      return { html: 'Nothing a single ' + (type === 'any' ? 'sensor' : SPEC[type].name.toLowerCase()) + ' could add showed up over 12 nights. Often that means the sensors you have cannot reach the lodge \u2014 try a rad box \u2014 or that every team is already out when the alerts come in, which is a <strong>Rules</strong> problem, not a kit one.' };
+    }
+    const q = mk(best.k, best.q.x, best.q.z, best.q.h), sp = SPEC[best.k];
+    const dCaught = best.r.caught - base.caught;
+    return { q, html: '<strong>A ' + esc(sp.name.toLowerCase()) + ' here</strong> (flashing on the map), ' + money(sp.cost) + ' to buy and ' + money(sp.run) + ' a year. '
+      + 'Over 12 nights it takes stops from ' + base.caught + ' to ' + best.r.caught + ' and in-time detections from ' + base.inTime + ' to ' + best.r.inTime + '.'
+      + (dCaught > 0 ? ' That is <strong>' + money(Math.round(sp.cost / dCaught)) + '</strong> per extra intruder stopped, on these nights.' : '')
+      + '<br><span class="fine">' + (sp.cost > left
+        ? '<span style="color:var(--warn)">That is ' + money(sp.cost - left) + ' more than the budget has left.</span>'
+        : money(left - sp.cost) + ' would be left of the budget.') + '</span>' };
   }
   function panelTimes() {
     const log = $('wd-log'); if (!log) return;
@@ -26494,6 +26630,9 @@ void main(){
     simulate: (layout, rules, seed) => simulate(layout || L(), rules || S.rules, seed || S.seed),
     night: nightOf, links: (layout) => links(layout || L()), state: () => S, spec: SPEC,
     layoutObvious, layoutLinked, batch, geo: () => geo(),
+    cost: (layout) => cost(layout || L()), suggest: (type) => suggest(type || 'any'),
+    budget: (v) => { if (typeof v === 'number') S.budget = v; return S.budget; },
+    mk: (type, x, z, h) => mk(type, x, z, h), STALE, ON_SCENE, RESP,
   };
 })();
 /**
