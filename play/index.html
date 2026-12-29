@@ -25532,6 +25532,8 @@ void main(){
     apu: { name: 'APU', long: 'the anti-poaching unit', speed: 5, mobilise: 180 },
     gate: { name: 'Gate team', long: 'the gate team', speed: 4, mobilise: 60, area: 800 },
     control: { name: 'Control room', long: 'the control room (log only)', speed: 0 },
+    // label only: a 'free' rule always resolves to a real team before anyone is sent (a.sent)
+    free: { name: 'Whoever is free', long: 'whichever team was free', speed: 0 },
   };
   /* THERE IS ONE APU, AND IT CAN ONLY BE IN ONE PLACE.
      Until 28 December every alert raised its own response, from the lodge, instantly, however
@@ -25546,17 +25548,43 @@ void main(){
      cold it is dropped and says so. STALE is how long an alert is still worth driving to. */
   const STALE = 20 * 60;
   const ON_SCENE = 10 * 60;      // how long a team spends looking around before heading back
+  /* THE RULE GRAMMAR.
+     A rule is one sentence a person could say out loud, broken into pieces Warden can check.
+     Four of the pieces say which reports the rule is about — what, where, when, who to tell.
+     The fifth, `only`, is the one a control room argues about: a rule that fires on every
+     single report is a rule that sends the team to every kudu, and the three ways out of that
+     each cost something.
+       confirmed  two different sensors, within ten minutes. Kills nearly all the animals,
+                  because a kudu at one rad box is not at another one too — but a person who
+                  walks past exactly one camera now raises nothing at all, so it is a tax on
+                  a sparse layout and you can only pay it where sensors overlap.
+       twice      the SAME sensor, twice, within ten minutes. Cheaper than a second sensor,
+                  but it only catches somebody who lingers, and it always arrives later.
+       quiet      at most one call-out an hour from this rule. Caps the damage a noisy rule
+                  can do to the team's night, and will happily suppress the real second
+                  incursion that came an hour after the first.
+     There is no free option in that list, which is the point of having it on screen. */
+  const CORROB = 10 * 60;          // how close two reports must be to confirm each other
+  const QUIET = 60 * 60;           // 'quiet': one call-out an hour from a rule, no more
   const ATOMS = {
     what: { people: 'people on foot', vehicle: 'a vehicle', motion: 'any movement' },
-    where: { anywhere: 'anywhere', gate: 'near a gate', lodge: 'near the lodge', water: 'near water', fence: 'along the fence' },
+    where: { anywhere: 'anywhere', gate: 'near a gate', lodge: 'near the lodge', water: 'near water', fence: 'along the fence', road: 'on or beside a road', bush: 'deep in the bush, well off the roads' },
     when: { any: 'at any hour', aftergates: 'after the gates close', deep: 'between 23:00 and 04:00' },
-    tell: { apu: 'tell the APU', gate: 'tell the gate team', control: 'tell the control room' },
+    tell: { apu: 'tell the APU', gate: 'tell the gate team', free: 'tell whichever team is free', control: 'tell the control room' },
+    /* These labels are read inside a dropdown in a 370 px panel, so they have to be short
+       enough to BE read: the first version spelled out "within ten minutes" in each of them
+       and the control ran off the edge of the panel, cut mid-word. The ten minutes is in the
+       paragraph above the rules instead, where there is room for it. */
+    only: { always: 'straight away', confirmed: 'but only if a second sensor agrees', twice: 'but only if that sensor looks twice', quiet: 'but at most once an hour' },
   };
+  const RULE_KEYS = ['what', 'where', 'when', 'tell', 'only'];
   const DEFAULT_RULES = () => [
-    { id: 1, on: true, what: 'people', where: 'anywhere', when: 'any', tell: 'apu' },
-    { id: 2, on: true, what: 'vehicle', where: 'gate', when: 'aftergates', tell: 'gate' },
-    { id: 3, on: true, what: 'motion', where: 'fence', when: 'any', tell: 'control' },
+    { id: 1, on: true, what: 'people', where: 'anywhere', when: 'any', tell: 'apu', only: 'always' },
+    { id: 2, on: true, what: 'vehicle', where: 'gate', when: 'aftergates', tell: 'gate', only: 'always' },
+    { id: 3, on: true, what: 'motion', where: 'fence', when: 'any', tell: 'control', only: 'always' },
   ];
+  /** a rule saved before 28 Dec has no `only`; it meant 'always' and must keep meaning it */
+  const fixRule = (r) => { if (!r.only || !ATOMS.only[r.only]) r.only = 'always'; return r; };
 
   /* ---------------- small helpers ---------------- */
   const clock = (t) => { const m = Math.floor(((t / 60) + 18 * 60) % (24 * 60)); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
@@ -25804,10 +25832,32 @@ void main(){
     w.lodge = U.dist(x, z, g.camp.x, g.camp.z) < 500;
     w.water = W.waterDistAt(x, z) < 150;
     w.fence = fenceDist(x, z) < 200;
+    // roads matter two ways round: a vehicle is on one, and somebody a long way from any road
+    // at two in the morning is not lost. The two are deliberately not complementary -- the
+    // ground between 40 m and 300 m from a road is neither, and that is most of the reserve.
+    const rd = W.roadDistAt(x, z);
+    w.road = rd < 40;
+    w.bush = rd > 300;
     return w;
   }
   function whenOk(rule, t) { return rule.when === 'any' || (rule.when === 'aftergates' && t >= GATES_CLOSE) || (rule.when === 'deep' && t >= DEEP0 && t <= DEEP1); }
   function whatOk(rule, kind) { return rule.what === 'motion' || rule.what === kind; }
+  /** When this rule would fire on this report, or null if its condition is never met.
+   *  Confirmation is not free in TIME either: the alert lands when the SECOND report lands,
+   *  which is why a confirmed rule can watch somebody walk for ten more minutes. */
+  function onlyAt(rule, d, dets) {
+    const o = rule.only || 'always';
+    if (o === 'always' || o === 'quiet') return d.rt;         // 'quiet' is a cooldown, applied later
+    let best = null;
+    for (const e of dets) {
+      if (e === d || Math.abs(e.t - d.t) > CORROB) continue;
+      const sameCause = d.intr ? e.intr === d.intr : e.intr === null;
+      if (!sameCause) continue;
+      if (o === 'confirmed' ? e.s === d.s : e.s !== d.s) continue;
+      if (best === null || e.rt < best) best = e.rt;
+    }
+    return best === null ? null : Math.max(d.rt, best);
+  }
 
   /** time a responding team reaches the intruder, or null if it never does before they leave */
   function intercept(base, speed, tAlert, mobilise, it) {
@@ -25852,15 +25902,34 @@ void main(){
     }
     dets.sort((a, b) => a.rt - b.rt || a.t - b.t);
     // Warden: every rule reads every report, one alert per rule per cause
-    const alerts = [], fired = new Set();
+    const cand = [], fired = new Set(), suppressed = {};
+    const hush = (id) => { suppressed[id] = (suppressed[id] || 0) + 1; };
     for (const d of dets) {
       const w = whereOf(d.x, d.z);
       for (const r of rules) {
         if (!r.on || !whatOk(r, d.kind) || !w[r.where] || !whenOk(r, d.t)) continue;
         const key = r.id + '/' + (d.intr ? 'i' + d.intr : 'a' + d.s + '/' + d.t);
-        if (fired.has(key)) continue; fired.add(key);
-        alerts.push({ rule: r.id, tell: r.tell, d, t: d.rt });
+        if (fired.has(key)) continue;
+        /* The condition is checked HERE and not after the alert exists, because a condition
+           that is never met must leave no alert at all -- that is the whole bargain. A report
+           that fails it is not dropped silently either: it is counted, so the rules tab can
+           say what the condition is costing as well as what it is saving. Note the key is
+           only burned on a rule that actually fires, so a later report of the same intruder
+           still gets its chance to be confirmed. */
+        const at = onlyAt(r, d, dets);
+        if (at === null) { hush(r.id); continue; }
+        fired.add(key);
+        cand.push({ rule: r.id, tell: r.tell, only: r.only || 'always', d, t: at, first: d.rt });
       }
+    }
+    /* Alerts are consumed in time order below, and a confirmed alert lands LATER than the
+       report that started it, so the order has to be re-established here rather than assumed. */
+    cand.sort((a, b) => a.t - b.t || a.d.t - b.d.t);
+    const alerts = [], lastFire = {};
+    for (const a of cand) {
+      if (a.only === 'quiet' && lastFire[a.rule] !== undefined && a.t - lastFire[a.rule] < QUIET) { hush(a.rule); continue; }
+      lastFire[a.rule] = a.t;
+      alerts.push(a);
     }
     /* responses — one team, one place at a time (see STALE above).
        Alerts are already in time order, so a single pass over them IS the night as the control
@@ -25869,15 +25938,30 @@ void main(){
     const byId = {}; for (const it of night) byId[it.id] = it;
     const teams = {};
     const teamFor = (key, base) => teams[key] || (teams[key] = { freeAt: -1e9, base, outs: 0, wasted: 0, held: 0 });
-    for (const a of alerts) {
-      const R = RESP[a.tell];
-      if (a.tell === 'control' || a.t >= MORNING) { a.resp = null; continue; }
-      let base = { x: g.camp.x, z: g.camp.z, name: 'the lodge' }, key = 'apu';
-      if (a.tell === 'gate') {
-        let gt = null, bd = 1e9; for (const x of g.gates) { const dd = U.dist(x.x, x.z, a.d.x, a.d.z); if (dd < bd) { bd = dd; gt = x; } }
-        if (!gt || bd > R.area) { a.resp = { out: true }; continue; }
-        base = { x: gt.x, z: gt.z, name: gt.name }; key = 'gate/' + gt.name;
+    /* WHO COULD GO. A rule names one team -- except 'free', which names the pool, and asks
+       for whoever can start soonest (ties go to whoever is closest). That option is only worth
+       having because teams now have a clock: under the old free-team-per-alert model every
+       team could always start at once, so 'whoever is free' would have meant nothing. */
+    const options = (tell, d) => {
+      const out = [];
+      if (tell === 'apu' || tell === 'free') out.push({ key: 'apu', who: 'apu', base: { x: g.camp.x, z: g.camp.z, name: 'the lodge' } });
+      if (tell === 'gate' || tell === 'free') {
+        let gt = null, bd = 1e9; for (const x of g.gates) { const dd = U.dist(x.x, x.z, d.x, d.z); if (dd < bd) { bd = dd; gt = x; } }
+        if (gt && bd <= RESP.gate.area) out.push({ key: 'gate/' + gt.name, who: 'gate', base: { x: gt.x, z: gt.z, name: gt.name } });
       }
+      return out;
+    };
+    for (const a of alerts) {
+      if (a.tell === 'control' || a.t >= MORNING) { a.resp = null; continue; }
+      const opts = options(a.tell, a.d);
+      if (!opts.length) { a.resp = { out: true }; continue; }   // gate team, nowhere near its gate
+      let pick = null, pStart = Infinity, pFar = Infinity;
+      for (const o of opts) {
+        const st = Math.max(a.t, teamFor(o.key, o.base).freeAt), far = U.dist(o.base.x, o.base.z, a.d.x, a.d.z);
+        if (st < pStart - 1 || (Math.abs(st - pStart) <= 1 && far < pFar)) { pick = o; pStart = st; pFar = far; }
+      }
+      a.sent = pick.who;              // which team this actually became, once 'free' is resolved
+      const R = RESP[pick.who], base = pick.base, key = pick.key;
       const T = teamFor(key, base);
       const start = Math.max(a.t, T.freeAt), waited = start - a.t;
       if (waited > 0 && (waited > STALE || start >= MORNING)) {
@@ -25926,14 +26010,16 @@ void main(){
       // what the teams actually did, which is the budget nobody was counting
       callouts: alerts.filter((a) => a.resp && !a.resp.dropped && !a.resp.out).length,
       held: alerts.filter((a) => a.resp && a.resp.dropped).length,
+      // reports a rule's own condition held back -- the saving and the cost in one number
+      hushed: Object.values(suppressed).reduce((n, v) => n + v, 0),
       sensors: layout.length,
       capital: cost(layout).capital, annual: cost(layout).annual,
     };
-    return { seed, night, dets, alerts, outcome, m, links: lk, teams };
+    return { seed, night, dets, alerts, outcome, m, links: lk, teams, suppressed };
   }
   /** many nights, same seeds for every layout -- the fair comparison */
   function batch(layout, rules, seeds) {
-    const sum = { intruders: 0, caught: 0, detected: 0, inTime: 0, late: 0, unseen: 0, noTeam: 0, falseCallouts: 0, callouts: 0, held: 0 };
+    const sum = { intruders: 0, caught: 0, detected: 0, inTime: 0, late: 0, unseen: 0, noTeam: 0, falseCallouts: 0, callouts: 0, held: 0, hushed: 0 };
     for (const s of seeds) { const r = simulate(layout, rules, s); for (const k in sum) sum[k] += r.m[k]; }
     return sum;
   }
@@ -26024,7 +26110,7 @@ void main(){
   function save() { try { localStorage.setItem(storeKey(), JSON.stringify({ layouts: S.layouts, names: S.names, rules: S.rules, seed: S.seed, budget: S.budget, nextId })); } catch (e) { /* private mode */ } }
   function load() {
     let d = null; try { d = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { d = null; }
-    if (d && d.layouts) { S.layouts = d.layouts; S.names = d.names || S.names; S.rules = d.rules || DEFAULT_RULES(); S.seed = d.seed || 1; S.budget = typeof d.budget === 'number' ? d.budget : 30000; nextId = Math.max(d.nextId || 1, ...[...d.layouts.A, ...d.layouts.B].map((s) => s.id + 1), 1); }
+    if (d && d.layouts) { S.layouts = d.layouts; S.names = d.names || S.names; S.rules = (d.rules || DEFAULT_RULES()).map(fixRule); S.seed = d.seed || 1; S.budget = typeof d.budget === 'number' ? d.budget : 30000; nextId = Math.max(d.nextId || 1, ...[...d.layouts.A, ...d.layouts.B].map((s) => s.id + 1), 1); }
     else { nextId = 1; S.layouts = { A: layoutObvious(), B: layoutLinked() }; S.rules = DEFAULT_RULES(); S.seed = 1; }
   }
   const L = () => S.layouts[S.slot];
@@ -26071,7 +26157,12 @@ void main(){
 #warden .log li:hover{background:var(--paper-2)}
 #warden .log li.past{opacity:1}#warden .log li.future{opacity:.45}
 #warden .pill{display:inline-block;font:700 .72rem var(--display);letter-spacing:.05em;text-transform:uppercase;padding:.05rem .4rem;border-radius:2px;color:#fff}
-#warden .p-wasted{background:#7a5c12}#warden .p-caught{background:#2b7438}#warden .p-alerted{background:#0b7c8f}#warden .p-seen{background:#8a5800}#warden .p-late{background:#7648b3}#warden .p-unseen{background:#b0271f}#warden .p-nobody{background:#8f3f6b}
+#warden .p-wasted{background:#7a5c12}#warden .p-caught{background:#2b7438}#warden .p-alerted{background:#0b7c8f}#warden .p-seen{background:#8a5800}#warden .p-late{background:#7648b3}#warden .p-unseen{background:#b0271f}#warden .p-nobody{background:#8f3f6b}#warden .hushed{color:var(--muted)}
+/* A <select> sizes itself to its WIDEST option, so one long condition stretched the whole
+   control past the edge of the panel and the sentence was cut mid-word. Nothing upstream
+   catches that -- the panel clips it, so the page itself never overflows and the layout
+   matrix stays green. Cap it at the panel. */
+#warden .rule select{max-width:100%}
 /* the budget bar. It fills to the budget and turns when it is past it -- the same shape as the
    record panel's progress bar, but this one is allowed to be in the wrong. */
 #warden .bar{height:11px;background:var(--paper-3);border:1px solid var(--line);border-radius:2px;overflow:hidden;margin:.3rem 0 .5rem}
@@ -26343,7 +26434,7 @@ void main(){
   /* ---------------- the side panel ---------------- */
   function sentence(r) {
     const sel = (k) => '<select data-r="' + r.id + '" data-k="' + k + '" aria-label="' + k + '">' + Object.entries(ATOMS[k]).map(([v, t]) => '<option value="' + v + '"' + (r[k] === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
-    return 'If ' + sel('what') + ' is seen ' + sel('where') + ', ' + sel('when') + ', ' + sel('tell') + '.';
+    return 'If ' + sel('what') + ' is seen ' + sel('where') + ', ' + sel('when') + ', ' + sel('tell') + ' ' + sel('only') + '.';
   }
   function panel() {
     syncTop();
@@ -26401,20 +26492,22 @@ void main(){
       body.querySelector('[data-reset]').addEventListener('click', () => { nextId = 1; S.layouts = { A: layoutObvious(), B: layoutLinked() }; S.names = { A: 'A — the obvious places', B: 'B — linked, plus a mast' }; S.rules = DEFAULT_RULES(); S.sel = null; rerun(); });
     } else if (tab === 'rules') {
       // a piece used by more than one live rule is shown as shared -- the point of atomising
-      const use = {}; for (const r of S.rules) if (r.on) for (const k of ['what', 'where', 'when', 'tell']) { const key = k + ':' + r[k]; use[key] = (use[key] || 0) + 1; }
+      const use = {}; for (const r of S.rules) if (r.on) for (const k of RULE_KEYS) { const key = k + ':' + r[k]; use[key] = (use[key] || 0) + 1; }
       const fireCount = {}, fireFalse = {};
       if (R) for (const a of R.alerts) {
         fireCount[a.rule] = (fireCount[a.rule] || 0) + 1;
         if (a.d.animal) fireFalse[a.rule] = (fireFalse[a.rule] || 0) + 1;
       }
-      body.innerHTML = '<h3>Warden rules</h3><p class="fine">Each rule is one sentence a person could say out loud. Warden breaks it into pieces — <em>what</em>, <em>where</em>, <em>when</em>, <em>who to tell</em> — and checks every report from every sensor against every piece. A piece that two rules both use is outlined in lilac: change the meaning of “near a gate” once and every rule that says it changes with it.</p>'
-        + S.rules.map((r, i) => '<div class="rule' + (r.on ? '' : ' off') + '"><div class="rh"><span>Rule ' + (i + 1) + ' · fired ' + (fireCount[r.id] || 0) + '× tonight' + (fireFalse[r.id] ? ', <span style="color:var(--warn)">' + fireFalse[r.id] + ' of them an animal</span>' : '') + '</span><span><label><input type="checkbox" data-on="' + r.id + '"' + (r.on ? ' checked' : '') + '> on</label> <button class="btn small" type="button" data-rm="' + r.id + '" aria-label="Remove rule ' + (i + 1) + '">✕</button></span></div>' + sentence(r) + '</div>').join('')
+      const held = (R && R.suppressed) || {};
+      body.innerHTML = '<h3>Warden rules</h3><p class="fine">Each rule is one sentence a person could say out loud. Warden breaks it into pieces — <em>what</em>, <em>where</em>, <em>when</em>, <em>who to tell</em>, and <em>on what condition</em> — and checks every report from every sensor against every piece. A piece that two rules both use is outlined in lilac: change the meaning of “near a gate” once and every rule that says it changes with it.</p>'
+        + '<p class="fine">The last piece is the one worth playing with. Two reports count as agreeing if they are within <strong>ten minutes</strong> of each other. Asking for a second sensor before anyone is sent will clear nearly every animal out of your night — and will also say nothing at all about somebody who walked past one camera and no others. Watch both numbers on each rule.</p>'
+        + S.rules.map((r, i) => '<div class="rule' + (r.on ? '' : ' off') + '"><div class="rh"><span>Rule ' + (i + 1) + ' · fired ' + (fireCount[r.id] || 0) + '× tonight' + (fireFalse[r.id] ? ', <span style="color:var(--warn)">' + fireFalse[r.id] + ' of them an animal</span>' : '') + (held[r.id] ? ' · <span class="hushed">held back ' + held[r.id] + '</span>' : '') + '</span><span><label><input type="checkbox" data-on="' + r.id + '"' + (r.on ? ' checked' : '') + '> on</label> <button class="btn small" type="button" data-rm="' + r.id + '" aria-label="Remove rule ' + (i + 1) + '">✕</button></span></div>' + sentence(r) + '</div>').join('')
         + '<button class="btn" type="button" data-add>Add a rule</button>'
-        + '<h3>Who answers</h3><p class="fine"><strong>APU</strong>: leaves the lodge 3 min after the alert at 5 m/s. <strong>Gate team</strong>: leaves its gate after 1 min at 4 m/s, and only answers within 800 m of its gate. <strong>Control room</strong>: logs it, sends nobody. All three are sandbox assumptions.</p>';
+        + '<h3>Who answers</h3><p class="fine"><strong>APU</strong>: leaves the lodge 3 min after the alert at 5 m/s. <strong>Gate team</strong>: leaves its gate after 1 min at 4 m/s, and only answers within 800 m of its gate. <strong>Whichever team is free</strong>: whoever can start soonest, which on a quiet night is the nearest and on a busy one is whoever is back. <strong>Control room</strong>: logs it, sends nobody. All of it is a sandbox assumption.</p>';
       body.querySelectorAll('select[data-r]').forEach((s) => { const r = S.rules.find((x) => x.id === +s.dataset.r); if (r && r.on && use[s.dataset.k + ':' + r[s.dataset.k]] > 1) s.classList.add('shared'); s.addEventListener('change', () => { r[s.dataset.k] = s.value; rerun(); }); });
       body.querySelectorAll('[data-on]').forEach((c) => c.addEventListener('change', () => { S.rules.find((x) => x.id === +c.dataset.on).on = c.checked; rerun(); }));
       body.querySelectorAll('[data-rm]').forEach((c) => c.addEventListener('click', () => { S.rules = S.rules.filter((x) => x.id !== +c.dataset.rm); rerun(); }));
-      body.querySelector('[data-add]').addEventListener('click', () => { S.rules.push({ id: Math.max(0, ...S.rules.map((r) => r.id)) + 1, on: true, what: 'people', where: 'water', when: 'deep', tell: 'apu' }); rerun(); });
+      body.querySelector('[data-add]').addEventListener('click', () => { S.rules.push({ id: Math.max(0, ...S.rules.map((r) => r.id)) + 1, on: true, what: 'people', where: 'water', when: 'deep', tell: 'apu', only: 'always' }); rerun(); });
     } else if (tab === 'night') {
       if (!R) { body.innerHTML = '<p>Running…</p>'; return; }
       const m = R.m;
@@ -26422,7 +26515,7 @@ void main(){
       body.innerHTML = '<h3>Night ' + S.seed + ' · layout ' + S.slot + '</h3>'
         + '<div class="stats">' + stat(m.caught + '/' + m.intruders, 'stopped') + stat(m.inTime, 'known about in time') + stat(m.noTeam, 'nobody free to send') + stat(m.late, 'seen, but only on the SD card') + stat(m.unseen, 'never seen') + stat(m.falseCallouts, 'callouts for an animal') + '</div>'
         + '<h3>Who came in</h3>' + R.outcome.map((o) => '<div class="card"><span class="pill p-' + o.state + '">' + ({ caught: 'stopped', nobody: 'nobody free to send', alerted: 'alerted, not reached', seen: 'seen, no rule fired', late: 'seen too late', unseen: 'never seen' })[o.state] + '</span> <strong>' + esc(o.it.label) + '</strong><br><span class="fine">In at ' + clock(o.it.t0) + (o.it.gate ? ' through ' + esc(o.it.gate) : ' over the fence') + ', heading for ' + esc(o.it.target || 'the interior') + ', out at ' + clock(o.it.t1) + '.'
-          + (o.firstSeen !== null ? ' First seen ' + clock(o.firstSeen) + '.' : '') + (o.hit ? ' Stopped at ' + clock(o.hit.resp.hit.t) + ' by ' + RESP[o.hit.tell].long + '.' : '')
+          + (o.firstSeen !== null ? ' First seen ' + clock(o.firstSeen) + '.' : '') + (o.hit ? ' Stopped at ' + clock(o.hit.resp.hit.t) + ' by ' + RESP[o.hit.sent || o.hit.tell].long + '.' : '')
           + (o.held ? ' <span style="color:var(--warn)">' + o.held + ' alert' + (o.held > 1 ? 's' : '') + ' about them came in while every team was already out.</span>' : '') + '</span>'
           + ' <button class="btn small" type="button" data-jump="' + (o.it.t0) + '">Watch</button></div>').join('')
         + (R.night.length ? '' : '<p>No one came in tonight. Try another night.</p>')
@@ -26442,11 +26535,11 @@ void main(){
             + (held.length ? ' <span style="color:var(--warn)"><strong>' + held.length + '</strong> alert' + (held.length === 1 ? '' : 's') + ' had nobody to send.</span>' : '') + '</p>'
             + '<ul class="log">' + live.map((a) => '<li data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + clock(a.t) + '</strong> '
               + (a.resp.dropped
-                ? '<span class="pill p-nobody">nobody free</span> \u2014 ' + esc(RESP[a.tell].name) + ' was out until ' + clock(Math.min(NIGHT, a.resp.freeAt)) + ', ' + Math.round(a.resp.waited / 60) + ' min later, and by then it was cold'
+                ? '<span class="pill p-nobody">nobody free</span> \u2014 ' + esc(RESP[a.sent || a.tell].name) + ' was out until ' + clock(Math.min(NIGHT, a.resp.freeAt)) + ', ' + Math.round(a.resp.waited / 60) + ' min later, and by then it was cold'
                 /* The bold time on every row is when the ALERT came in, so a row that merely
                    said "APU out (after waiting 15 min)" read as if they left at the bold time.
                    Where there was a wait, say the hour they actually rolled. */
-                : esc(RESP[a.tell].name) + (a.resp.busy ? ' held ' + Math.round(a.resp.waited / 60) + ' min for a free team, out at ' + clock(a.resp.go - RESP[a.tell].mobilise) : ' out') + ' \u2014 '
+                : esc(RESP[a.sent || a.tell].name) + (a.resp.busy ? ' held ' + Math.round(a.resp.waited / 60) + ' min for a free team, out at ' + clock(a.resp.go - RESP[a.sent || a.tell].mobilise) : ' out') + ' \u2014 '
                   + (a.resp.wasted ? '<span class="pill p-wasted">an animal</span>'
                     : a.resp.hit ? '<span class="pill p-caught">stopped them ' + clock(a.resp.hit.t) + '</span>'
                       : '<span class="pill p-alerted">did not reach them</span>')) + '</li>').join('') + '</ul>'
@@ -26459,16 +26552,28 @@ void main(){
                  asks for people, and Mongena's starting layout really does carry no rad box --
                  so without this the player is told to go and change a rule that was never the
                  cause. */
-              : L().some((q) => q.type === 'rad')
-                ? '<p class="fine">Nobody was woken for an animal. Rule 1 listens for <em>people</em>, and a rad box can only report <em>movement</em>, so its animal traffic never reaches the APU. Change a rule\u2019s <em>what</em> to any movement in <strong>Rules</strong> and the cost appears.</p>'
-                : '<p class="fine">Nothing here <em>can</em> raise a false alarm: a camera says person, vehicle or animal on board, so an animal never reaches a rule \u2014 and this layout has no rad box. Put one down in <strong>Build</strong> and the other side of the ledger appears.</p>');
+              : !L().some((q) => q.type === 'rad')
+                ? '<p class="fine">Nothing here <em>can</em> raise a false alarm: a camera says person, vehicle or animal on board, so an animal never reaches a rule \u2014 and this layout has no rad box. Put one down in <strong>Build</strong> and the other side of the ledger appears.</p>'
+                /* Zero for a THIRD reason, now that a rule can carry a condition: the movement
+                   DID reach a rule and the rule's own condition held it back. Saying "Rule 1
+                   listens for people" here, as this did until 29 December, is simply false when
+                   rule 1 listens for movement -- and it sends the player off to change the one
+                   thing that was not the cause. Read the rules; do not assume them. */
+                : !S.rules.some((r) => r.on && r.what === 'motion')
+                  ? '<p class="fine">Nobody was woken for an animal. No live rule listens for <em>movement</em>, and a rad box can only report movement \u2014 it cannot tell a kudu from a person \u2014 so its animal traffic never reaches a team. Change a rule\u2019s <em>what</em> to any movement in <strong>Rules</strong> and the cost appears.</p>'
+                  : R.m.hushed
+                    ? '<p class="fine">Nobody was woken for an animal, and a rule <em>is</em> listening for movement \u2014 its condition held ' + R.m.hushed + ' report' + (R.m.hushed > 1 ? 's' : '') + ' back. That is what the condition is for, and it is also what it costs: set it to <em>straight away</em> in <strong>Rules</strong> to see which of tonight\u2019s animals it was keeping off the road, and what else arrives with them.</p>'
+                    : '<p class="fine">Nobody was woken for an animal tonight, though a rule is listening for movement. Nothing wandered past a rad box \u2014 try another night with the arrows by the clock before calling the layout quiet.</p>');
         })()
         + '<h3>Warden\u2019s log</h3><ul class="log" id="wd-log">' + R.alerts.map((a) => {
           const r = S.rules.find((x) => x.id === a.rule), idx = S.rules.indexOf(r) + 1, it = a.d.intr && R.night.find((x) => x.id === a.d.intr);
-          return '<li data-t="' + a.t + '" data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + (a.t >= MORNING ? '06:00*' : clock(a.t)) + '</strong> Rule ' + idx + ' → ' + esc(RESP[a.tell].name) + ': ' + esc(a.d.kind === 'motion' ? 'movement' : a.d.kind === 'people' ? 'people on foot' : 'a vehicle') + ' at ' + esc(SPEC[a.d.type].short.toLowerCase()) + ' #' + a.d.s
+          return '<li data-t="' + a.t + '" data-jump="' + Math.min(NIGHT, a.d.t) + '"><strong>' + (a.t >= MORNING ? '06:00*' : clock(a.t)) + '</strong> Rule ' + idx + ' → ' + esc(RESP[a.sent || a.tell].name) + ': ' + esc(a.d.kind === 'motion' ? 'movement' : a.d.kind === 'people' ? 'people on foot' : 'a vehicle') + ' at ' + esc(SPEC[a.d.type].short.toLowerCase()) + ' #' + a.d.s
             + (a.d.animal ? ' <em>(it was an animal)</em>' : it ? '' : '')
             + (a.t >= MORNING ? ' <em>— read off the card at dawn, seen at ' + clock(a.d.t) + '</em>' : '')
-            + (a.resp && a.resp.out ? ' <em>— outside the gate team’s area</em>' : '') + '</li>';
+            + (a.resp && a.resp.out ? ' <em>— outside the gate team’s area</em>' : '')
+            /* A confirmed alert is stamped with the moment the SECOND report landed, so the
+               row would otherwise look like the sensor was slow. Say where the delay went. */
+            + (a.only !== 'always' && a.t > a.first ? ' <em>— ' + (a.only === 'twice' ? 'the same sensor’s second look' : 'confirmed by another sensor') + ', ' + Math.round((a.t - a.first) / 60) + ' min after the first report</em>' : '') + '</li>';
         }).join('') + '</ul>' + (R.alerts.length ? '' : '<p class="fine">No rule fired.</p>');
       body.querySelectorAll('[data-jump]').forEach((li) => li.addEventListener('click', () => { S.t = +li.dataset.jump; S.playing = false; syncTime(); draw(); panelTimes(); }));
       panelTimes();
@@ -26503,6 +26608,10 @@ void main(){
       + row('Nobody free to send', C.A.noTeam, C.B.noTeam, -1)
       + row('Callouts for an animal', C.A.falseCallouts, C.B.falseCallouts, -1)
       + row('Call-outs in all', C.A.callouts, C.B.callouts, 0)
+      /* Not a win or a loss on its own, and that is why it is here with no highlight: the
+         same rules held back MORE reports on whichever layout has fewer sensors covering the
+         same ground, because there was nothing there to confirm them. */
+      + row('Reports a condition held back', C.A.hushed, C.B.hushed, 0)
       + row('Sensors', C.ca, C.cb, 0)
       /* The money rows are why this table is now a decision and not a scoreboard. The last one
          is the only row that puts the two halves together: a layout that stops more for more
@@ -26632,7 +26741,8 @@ void main(){
     layoutObvious, layoutLinked, batch, geo: () => geo(),
     cost: (layout) => cost(layout || L()), suggest: (type) => suggest(type || 'any'),
     budget: (v) => { if (typeof v === 'number') S.budget = v; return S.budget; },
-    mk: (type, x, z, h) => mk(type, x, z, h), STALE, ON_SCENE, RESP,
+    mk: (type, x, z, h) => mk(type, x, z, h), STALE, ON_SCENE, RESP, ATOMS, CORROB, QUIET,
+    whereOf: (x, z) => whereOf(x, z),
   };
 })();
 /**
