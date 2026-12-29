@@ -6448,7 +6448,42 @@ void main(){
       hour, el, az, sunDir, sunPos, sunCol, skyCol, gndCol, zenith, fogCol, fogGlow, glow, cloud, cloudCol, sunVis, hazeLift,
       vis, fogDensity: 2.08 / vis, fogPower: 1.5, shadow, shadowDir: sunDir, light: U.clamp(0.25 + 0.75 * U.smooth(-6, 8, el), 0, 1) * (weather === 'rain' ? 0.85 : 1),
       weather, season, time: 0,
+      /* HOW MUCH RAIN IS FALLING, as a number rather than as a yes. Everything downstream used to
+         ask `weather === 'rain'`, which is fine while the weather cannot change -- and the moment
+         it can, every one of those tests is a switch that throws at one instant: the bed, the
+         particles and the wind all arrive together, fully on. */
+      rainMix: weather === 'rain' ? 1 : 0,
     };
+  };
+
+  /* ---------- one sky becoming another ----------
+     A storm does not arrive as a different drive. `envAt` returns a flat bag of numbers and
+     three-vectors, so two of them can simply be mixed, which is how the mist case above already
+     works from the inside -- this does it from the outside for any pair, so clear can become
+     overcast and overcast can become rain without touching the sky code.
+
+     `vis` is mixed and `fogDensity` is then RECOMPUTED from it rather than mixed itself. Fog
+     density is 2.08/vis, and the average of two reciprocals is not the reciprocal of the average:
+     mixing it directly puts the halfway point of a 2600 m sky becoming a 900 m one at about
+     1340 m instead of 1750, so the gloom closes in early and then stalls.
+
+     `nowKey` is the weather the REST of the game is on. It is not always the nearer end of the
+     blend: a storm darkens the sky for a minute or two before anything falls, so the key flips
+     late, and the caller decides when. */
+  W.envBlend = function (a, b, t, nowKey) {
+    t = U.clamp(t, 0, 1);
+    const out = {};
+    for (const k in a) {
+      const va = a[k], vb = b[k];
+      if (typeof va === 'number' && typeof vb === 'number') out[k] = U.lerp(va, vb, t);
+      else if (Array.isArray(va) && Array.isArray(vb) && va.length === vb.length) { out[k] = []; for (let i = 0; i < va.length; i++) out[k][i] = U.lerp(va[i], vb[i], t); }
+      else out[k] = t < 0.5 ? va : vb;
+    }
+    out.fogDensity = 2.08 / Math.max(1, out.vis);
+    out.weather = nowKey || (t < 0.5 ? a.weather : b.weather);
+    out.season = a.season;
+    out.rainMix = (a.weather === 'rain' ? 1 - t : 0) + (b.weather === 'rain' ? t : 0);
+    return out;
   };
   /** atmospheric visibility factor (1 = perfectly clear, 0 = lost in haze) at distance d */
   W.visAt = (env, d) => Math.exp(-Math.pow(d * env.fogDensity, env.fogPower));
@@ -10687,6 +10722,7 @@ void main(){
     if (LD.guide) LD.guide.reset();
     if (LD.radio) LD.radio.reset(d);
     if (LD.vehicles) LD.vehicles.reset(d);
+    if (LD.weather) LD.weather.reset(d);
     if (LD.tracks) LD.tracks.reset();
     if (LD.danger) LD.danger.reset();
     if (LD.spot) LD.spot.reset();
@@ -10715,8 +10751,14 @@ void main(){
   GM.envNow = function () {
     const d = GM.drive, c = GM.cfg, S = W.SEASONS[c.season];
     d.mistLeft = d.weather === 'mist' ? 1 - U.smooth(S.rise + 0.5, S.rise + 2.0, d.hour) : 0;
-    const env = W.envAt(d.hour, c.season, d.weather, d.mistLeft);
-    return env;
+    /* A LEG OF WEATHER IS TWO SKIES MIXED, not one sky swapped. `d.weather` is the key the rest
+       of the game is on and it flips at a single instant part-way through the leg (99-weather.js
+       explains why that instant is late for rain); the picture has to be continuous either side
+       of it, or the flip is a cut. */
+    const st = LD.weather ? LD.weather.turning() : null;
+    if (!st) return W.envAt(d.hour, c.season, d.weather, d.mistLeft);
+    return W.envBlend(W.envAt(d.hour, c.season, st.from, d.mistLeft),
+      W.envAt(d.hour, c.season, st.to, 0), st.t, d.weather);
   };
   GM.simPaused = function () {
     if (GM.state !== 'drive') return true;
@@ -10875,6 +10917,7 @@ void main(){
     if (LD.roadevents) LD.roadevents.update(dt);
     if (LD.radio) LD.radio.update(dt);
     if (LD.vehicles) LD.vehicles.update(dt);
+    if (LD.weather) LD.weather.update(dt);
     V.updateCamera(dt, inp, LD.settings);
     // The lamp hangs on `d.env` AFTER the camera has moved, not inside GM.envNow which runs before
     // it. Beam and camera are the same thing here, so a frame of lag would show as the pool of
@@ -11355,6 +11398,7 @@ void main(){
     const guideS = LD.guide ? LD.guide.summary(d) : null;
     const radioS = LD.radio ? LD.radio.summary(d) : null;
     const vehS = LD.vehicles ? LD.vehicles.summary(d) : null;
+    const wxS = LD.weather ? LD.weather.summary(d) : null;
     /* The HUD score and the summary total used to disagree, and the leopard was the proof:
        86-guide.js adds its bonus straight to `d.score`, which is what the HUD shows, and this
        line rebuilt the total out of components and left `guidePts` out of the list. Find the
@@ -11376,7 +11420,7 @@ void main(){
     const detailTried = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].guess !== null ? 1 : 0), 0) : 0));
     const detailRight = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].verdict === 'correct' || e.details[k].verdict === 'goodcall' ? 1 : 0), 0) : 0));
     return {
-      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, vehicles: vehS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
+      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, vehicles: vehS, weather: wxS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
       correct: count((e) => e.level === 'species'), partial: count((e) => e.level === 'genus' || e.level === 'family'), wrong: count((e) => e.level === 'wrong' || e.level === 'none'), timeouts: count((e) => e.level === 'timeout'),
       mammals: ids.filter((i) => LD.speciesById[i].group === 'mammal').length, birds: ids.filter((i) => LD.speciesById[i].group === 'bird').length, reptiles: ids.filter((i) => LD.speciesById[i].group === 'reptile').length, speciesIds: ids,
       detailTried, detailRight, km: st.dist / 1000, avgKmh: st.moving > 1 ? (st.dist / st.moving) * 3.6 : 0, maxKmh: st.maxSpeed, stoppedMin: st.stopped / 60, steadyFrac, minutes: d.elapsed / 60,
@@ -13910,7 +13954,7 @@ void main(){
     const frac = Math.min(1, d.elapsed / d.duration);
     const tb = Math.round(frac * 100);
     if (UI.hudKey.tb !== tb) { UI.hudKey.tb = tb; $('hud-timebar').firstElementChild.style.width = tb + '%'; $('hud-timebar').setAttribute('aria-valuenow', tb); $('hud-timebar').setAttribute('aria-valuetext', Math.max(0, Math.ceil((d.duration - d.elapsed) / 60)) + ' minutes left'); }
-    const wx = W.WEATHER[d.weather].name + (d.weather === 'mist' && d.mistLeft < 0.25 ? ', lifting' : '');
+    const wx = W.WEATHER[d.weather].name + (d.weather === 'mist' && d.mistLeft < 0.25 ? ', lifting' : (LD.weather ? LD.weather.hudSuffix() : ''));
     setText('hud-wx', wx); setText('hud-wx2', wx);
     setText('hud-score', String(d.score));
     setText('hud-count', String(d.entries.length));
@@ -13939,7 +13983,10 @@ void main(){
     if (UI.hudKey.vf !== vf) { UI.hudKey.vf = vf; $('vf').hidden = !vf; app().dataset.camera = vf ? '1' : ''; }
     if (UI.hudKey.bino !== bino) { UI.hudKey.bino = bino; $('bino').hidden = !bino; }
     if (bino) setText('bino-read', Math.round(V.bino.zoom) + '×');
-    const rain = d.weather === 'rain' && !LD.settings.reducedMotion;
+    /* The particles follow how much rain is falling, not whether the key says rain: during a
+       leg the key flips at one instant and the sky is still mixing either side of it. */
+    const rm = LD.weather && LD.weather.turning() ? (d.weather === 'rain' || (LD.weather.turning().to === 'rain' && LD.weather.turning().t > 0.78)) : d.weather === 'rain';
+    const rain = rm && !LD.settings.reducedMotion;
     if (UI.hudKey.rain !== rain) { UI.hudKey.rain = rain; $('rain').hidden = !rain; }
     // prompt
     let p = '', on = '0';
@@ -14480,6 +14527,7 @@ void main(){
     // the channel goes at the BOTTOM: it is other people's morning, under your own
     if (LD.radio) body.insertAdjacentHTML('beforeend', LD.radio.html());
     if (LD.vehicles) body.insertAdjacentHTML('beforeend', LD.vehicles.html());
+    if (LD.weather) body.insertAdjacentHTML('beforeend', LD.weather.html());
   }
   function renderSightings(body) {
     $('sheet-title').textContent = 'Sightings log';
@@ -17654,22 +17702,23 @@ void main(){
     const open = hab === W.HAB.GRASS ? 1 : 0.55;
 
     // wind: stronger in the open, much stronger in rain, and never quite absent
-    out.wind = (0.030 + 0.030 * open) * (wx === 'rain' ? 1.35 : 1);
+    const rm = env.rainMix === undefined ? (wx === 'rain' ? 1 : 0) : U.clamp(env.rainMix, 0, 1);
+    out.wind = (0.030 + 0.030 * open) * (1 + 0.35 * rm);
     // thorn and dry leaves: this is the one that follows the PICTURE. Standing in a thicket
     // sounds different from standing on open ground, and after the vegetation pass there is a
     // real difference in the world to follow.
-    out.leaves = 0.052 * U.smooth(0.25, 0.95, thk) * (wx === 'rain' ? 1.9 : 1);
+    out.leaves = 0.052 * U.smooth(0.25, 0.95, thk) * (1 + 0.9 * rm);
     // cicadas are the heat of the day: they come up with the sun and go with it
-    out.cicada = 0.021 * U.smooth(8, 34, el) * (wx === 'rain' ? 0.25 : 1) * (0.5 + 0.5 * (1 - open));
+    out.cicada = 0.021 * U.smooth(8, 34, el) * (1 - 0.75 * rm) * (0.5 + 0.5 * (1 - open));
     // crickets take over at dusk and own the night
-    out.cricket = 0.016 * U.smooth(10, -6, el) * (wx === 'rain' ? 0.4 : 1);
+    out.cricket = 0.016 * U.smooth(10, -6, el) * (1 - 0.6 * rm);
     // water, if there is any near
     let wd = 1e9;
     if (W.MAP && W.MAP.waterholes) for (const wh of W.MAP.waterholes) if (wh.wet !== false) wd = Math.min(wd, Math.abs(W.whShape(wh, x, z)) - wh.r);
     out.water = 0.034 * U.smooth(120, 6, Math.max(0, wd));
     // rain, and more of it under a canopy where it is landing on leaves rather than on sand
-    out.rain = wx === 'rain' ? 0.052 * (1 + 0.5 * U.smooth(0.3, 0.9, thk)) : 0;
-    out.rainLow = wx === 'rain' ? 0.030 : 0;
+    out.rain = 0.052 * rm * (1 + 0.5 * U.smooth(0.3, 0.9, thk));
+    out.rainLow = 0.030 * rm;
     return out;
   };
 
@@ -28271,6 +28320,14 @@ void main(){
     { id: 'on-the-channel', tier: 'bronze', name: 'On the channel', cite: 'Put a sighting of your own out on the radio for the other vehicles.', drive: (s) => n(s.radio && s.radio.shared) >= 1 },
     /* You are only asked to move when somebody is actually holding back, so this cannot be won
        by driving alone all morning: it needs a queue to have formed, and you to have gone. */
+    /* Not for being rained on -- for staying out in it. The hour compared against is the one the
+       rain ARRIVED, not the one the cloud started building, or this is won by anybody who logged
+       anything in the twenty minutes before a storm. */
+    { id: 'after-the-rain', tier: 'bronze', name: 'After the rain', cite: 'Stay out and identify an animal after a storm has broken over you.', drive: (s) => {
+      const w = s.weather; if (!w || !w.broke) return false;
+      const leg = (w.legs || []).filter((l) => l.to === 'rain' && l.onsetHour !== undefined).pop();
+      return !!leg && (s.entries || []).some((e) => e.hour >= leg.onsetHour);
+    } },
     { id: 'right-of-way', tier: 'bronze', name: 'Right of way', cite: 'Move off a sighting while somebody was still waiting for it, without being charged for holding it.', drive: (s) => n(s.vehicles && s.vehicles.asked) >= 1 && n(s.vehicles && s.vehicles.hogged) === 0 },
 
     /* ---- silver: a decision, then the follow-through ---- */
@@ -29019,6 +29076,200 @@ void main(){
     return { came: v.came, asked: v.asked, hogged: v.hogged, movedOff: v.movedOff.slice(), items: v.items.slice() };
   };
 })();
+/**
+ * src/99-weather.js — the weather turns during the drive.
+ *
+ * WHY THIS EXISTS
+ * The weather was picked once, at the setup screen, and then held for the whole drive. Every
+ * system in the game already reads it — `WL.bands` moves animals out of the middle of the day
+ * when it is overcast, `RD.awake` uses those bands to decide who the other guides can radio in,
+ * `SND.bedTargets` thickens the wind and kills the cicadas under rain, `W.envAt` takes the sky
+ * down two stops, and visibility falls from 2600 m to 900 — so the one thing missing was the
+ * ability for any of it to CHANGE while you are out there. A lowveld summer afternoon does not
+ * hold. It builds, in about half an hour, and then it breaks.
+ *
+ * WHAT IT ADDS, AND WHAT IT DELIBERATELY DOES NOT
+ * It adds the turn itself and nothing else: a leg from one weather key to another, the sky mixed
+ * across it by `W.envBlend`, and the key handed to the rest of the game at the right moment. It
+ * invents NO new animal behaviour, because the behaviour is already there and already correct —
+ * flip the key and `pickBehaviour` is reading different bands on the very next schedule. A
+ * bespoke "animals feed before rain" nudge on top of that would be a second, unfalsifiable model
+ * of the same thing sitting next to the one the whole game is built on.
+ *
+ * THE KEY FLIPS LATE, AND THAT IS THE WHOLE DESIGN
+ * A storm darkens the sky well before anything lands on you. If the key flipped at the halfway
+ * point the rain would start falling out of a sky that was still half blue, and the rain is the
+ * loudest thing in the mix — particles, bed, wind, HUD. So each destination carries an ONSET: the
+ * fraction of the leg at which the game is considered to BE in that weather. Rain arrives at
+ * 0.82, cloud at 0.35, and clearing splits the difference. The sky is mixed continuously either
+ * side of it.
+ *
+ * ONLY ON `auto`
+ * If the player picked a weather on the setup screen, they picked it. A drive set to Light rain
+ * that clears up ten minutes in has ignored them. Turns are planned only when the setting is
+ * `auto`, and the setup screen's own choice is left exactly as chosen.
+ */
+'use strict';
+(function () {
+  const LD = window.LD, U = LD.U, W = LD.world, GM = LD.game;
+  const WX = LD.weather = {};
+
+  /* The fraction of a leg at which the game is IN the new weather. See the header: the sky moves
+     continuously, this is the single instant at which every keyed system switches over. */
+  WX.ONSET = { rain: 0.82, overcast: 0.35, haze: 0.4, clear: 0.55, mist: 0.5 };
+
+  /* What a given sky can turn into, and how often, as a percentage of drives. The rest of the
+     time nothing happens, which is most of them: weather that turns every drive is not weather,
+     it is a timer. Read as [[chain], percent] — a chain of more than one is a storm that builds
+     through cloud first, because clear sky does not go straight to rain. */
+  WX.PLANS = {
+    wet: {
+      clear: [[['overcast'], 13], [['overcast', 'rain'], 17]],
+      haze: [[['overcast'], 12], [['clear'], 10]],
+      overcast: [[['rain'], 26], [['clear'], 14]],
+      rain: [[['overcast', 'clear'], 38]],
+    },
+    dry: {
+      clear: [[['haze'], 15]],
+      haze: [[['clear'], 14]],
+      overcast: [[['clear'], 30]],
+      rain: [[['overcast', 'clear'], 45]],
+    },
+  };
+  /* Mist is not in that table on purpose. `GM.envNow` already burns it off against the sunrise
+     through `mistLeft`, which is a continuous lift and a better model of a mist than a leg would
+     be. Two mechanisms clearing the same sky would fight. */
+
+  WX.MIN_DRIVE = 420;        // seconds: a five-minute guided round has no room for a turn
+  WX.OVER = [150, 260];      // how long a leg takes, in seconds of play
+  WX.GAP = [40, 95];         // the pause between legs of a chain
+
+  const name = (k) => (W.WEATHER[k] || W.WEATHER.clear).name;
+
+  WX.plan = function (start, season, rnd) {
+    const row = (WX.PLANS[season] || WX.PLANS.dry)[start];
+    if (!row) return [];
+    let x = rnd() * 100;
+    for (const e of row) { x -= e[1]; if (x <= 0) return e[0].slice(); }
+    return [];
+  };
+
+  WX.reset = function (d) {
+    const c = GM.cfg;
+    /* `over` and `at` are filled in even when no turn is planned. They used to be left at zero,
+       which is harmless in play -- nothing reads them unless a leg exists, and a leg only exists
+       when a plan was made -- and wrong the moment anything else starts one: a leg with a length
+       of zero seconds runs from clear sky to rain in a single frame. */
+    d.wx = { queue: [], from: d.weather, to: null, t: 0, at: 1e9, over: U.clamp(d.duration * 0.09, WX.OVER[0], WX.OVER[1]), legs: [], told: {} };
+    if (!d || c.weather !== 'auto' || d.duration < WX.MIN_DRIVE) return;
+    const rnd = U.rng((d.seed || 1) * 9176 + 31);
+    const q = WX.plan(d.weather, c.season, rnd);
+    if (!q.length) return;
+    d.wx.queue = q;
+    d.wx.rnd = rnd;
+    // the first leg starts between a fifth and a half of the way in, so it is never the first
+    // thing that happens and never the last
+    d.wx.at = d.duration * (0.2 + rnd() * 0.3);
+  };
+
+  /** the live leg, or null. `t` is 0..1 across it; `nowKey` is the weather the game is on. */
+  WX.turning = function () {
+    const d = GM.drive;
+    if (!d || !d.wx || !d.wx.to) return null;
+    return { from: d.wx.from, to: d.wx.to, t: d.wx.t, nowKey: d.weather };
+  };
+
+  function begin(d) {
+    const to = d.wx.queue.shift();
+    d.wx.from = d.weather; d.wx.to = to; d.wx.t = 0;
+    d.wx.legs.push({ from: d.wx.from, to, hour: d.hour });
+    say(d, 'start', d.wx.from, to);
+  }
+
+  function finish(d) {
+    const done = d.wx.to;
+    d.weather = done; d.wx.from = done; d.wx.to = null; d.wx.t = 0;
+    say(d, 'end', null, done);
+    if (d.wx.queue.length) d.wx.at = d.elapsed + U.lerp(WX.GAP[0], WX.GAP[1], d.wx.rnd ? d.wx.rnd() : 0.5);
+    else d.wx.at = 1e9;
+  }
+
+  WX.update = function (dt) {
+    const d = GM.drive;
+    if (!d || !d.wx || GM.state !== 'drive') return;
+    if (!d.wx.to) { if (d.wx.queue.length && d.elapsed >= d.wx.at) begin(d); return; }
+    d.wx.t = Math.min(1, d.wx.t + dt / Math.max(1, d.wx.over));
+    // the one instant at which the rest of the game changes weather
+    const on = WX.ONSET[d.wx.to] === undefined ? 0.5 : WX.ONSET[d.wx.to];
+    if (d.wx.t >= on && d.weather !== d.wx.to) {
+      d.weather = d.wx.to;
+      /* the hour the weather ARRIVED, not the hour the sky started moving. The leg's own `hour`
+         is the build-up, which for rain is a good twenty minutes earlier. */
+      const leg = d.wx.legs[d.wx.legs.length - 1]; if (leg) leg.onsetHour = d.hour;
+      say(d, 'onset', d.wx.from, d.wx.to);
+    }
+    if (d.wx.t >= 1) finish(d);
+  };
+
+  /* ---------- what Sipho says ----------
+     One line per event at most, and never two in the same breath: `start` is the sky changing
+     where you can see it, `onset` is it actually arriving. A leg that ends in the weather it
+     started from says nothing at all. */
+  const LINES = {
+    'clear>overcast': 'Look behind you to the south-west. That is cloud building, and it is building fast. We have an hour of this light, maybe less.',
+    'haze>overcast': 'The dust is going out of the air — you can see the far ridge again. That is cloud coming in behind it.',
+    'overcast>rain': 'Smell that? That is rain on hot ground, and it is still a kilometre off. Get your camera under something.',
+    'clear>haze': 'The air is thickening. That is dust off the flats to the north — by midday you will not see the ridge at all.',
+    'haze>clear': 'The dust is settling. You will get your distance back now.',
+    'overcast>clear': 'It is breaking up. Watch the light when it comes through — that is the best half hour of the day.',
+    'rain>overcast': 'That is the back of it going over. Give it ten minutes.',
+  };
+  const ARRIVED = {
+    rain: 'Here it comes. Keep the camera dry and keep driving — the bush changes completely in the first ten minutes of rain, and so does everything in it.',
+    clear: 'And there is the sun. Everything that sat out that weather will be up and moving now.',
+  };
+
+  function say(d, kind, from, to) {
+    if (!LD.guide || !LD.guide.say) return;
+    const key = kind + ':' + (from || '') + '>' + to;
+    if (d.wx.told[key]) return;
+    d.wx.told[key] = 1;
+    if (kind === 'start') { const l = LINES[from + '>' + to]; if (l) LD.guide.say(l, 13); return; }
+    if (kind === 'onset') { const l = ARRIVED[to]; if (l) LD.guide.say(l, 12); }
+  }
+
+  /* ---------- what the HUD says ----------
+     The weather line already had a precedent for this: mist reads ", lifting" once it is more
+     than three-quarters gone. This is the same idea for a key that is on its way somewhere. */
+  WX.hudSuffix = function () {
+    const st = WX.turning();
+    if (!st || st.t < 0.08 || st.t > 0.97) return '';
+    if (st.nowKey === st.to) return '';                       // already arrived; nothing pending
+    if (st.to === 'rain') return ', rain coming';
+    if (st.to === 'overcast') return ', clouding over';
+    if (st.to === 'haze') return ', hazing up';
+    if (st.to === 'clear') return ', clearing';
+    return '';
+  };
+
+  WX.summary = function (d) {
+    const w = (d && d.wx) || { legs: [] };
+    return {
+      legs: w.legs.slice(),
+      ended: d ? d.weather : 'clear',
+      changed: w.legs.length > 0,
+      broke: w.legs.some((l) => l.to === 'rain'),
+    };
+  };
+
+  WX.html = function () {
+    const d = GM.drive;
+    if (!d || !d.wx || !d.wx.legs.length) return '';
+    let s = '<section><h3>The weather</h3><ul class="calls">';
+    for (const l of d.wx.legs) s += '<li><b>' + name(l.from) + '</b> to <b>' + name(l.to).toLowerCase() + '</b><span class="where">from ' + GM.clock(l.hour) + '</span></li>';
+    return s + '</ul></section>';
+  };
+}());
 </script>
 </body>
 </html>
