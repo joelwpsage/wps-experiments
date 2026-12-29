@@ -18238,6 +18238,24 @@ void main(){
      A crossing is laid on the road AHEAD of you, going from one verge to the other, and it
      belongs to a real group off in the bush. Read it and the bearing it gives is true: drive or
      walk that way and the animal is there. It is not a hint. It is a fact about the reserve. */
+  /* THE PATH, as opposed to the prints. A tracker standing up does not read individual hooves at
+     twenty metres -- nobody can, and the measurement says so: a whole trail of prints moves about
+     650 pixels out of half a million. What is actually visible at that range is the LINE: grass
+     parted and pushed over, soil scuffed pale, a band you can follow with your eyes while you
+     walk. One impala does not make one. A herd does, and the width of it is how many went
+     through, which is real tracking and is information the player can use. */
+  TR.SCUFF_MIN = 3;         // animals: fewer than this leave prints and nothing else
+  TR.SCUFF_W = [0.5, 0.17]; // metres: base width, plus this much per animal
+  TR.SCUFF_MAX = 2.6;       // a game path, not a road
+  TR.SCUFF_DARK = [0.88, 0.05];   // fresh end, and how much it recovers towards the old end
+  /* WHAT THE GROUND ACTUALLY RENDERS AT. `W.groundColor` returns the terrain's VERTEX colour,
+     and the terrain shader multiplies that by a detail texture; anything drawn on top without a
+     detail texture is therefore brighter than the ground it sits on, even when its albedo is
+     exactly `groundColor`. Measured, not guessed: a band laid at groundColor x 0.90 rendered
+     1.39x brighter than the sand around it, so the sand's effective albedo is about 0.65 of what
+     groundColor gives back. Everything pressed into the ground goes through this first, which is
+     why a print's bright lip and the path's pale carpet were both the same mistake. */
+  TR.GROUND_MATCH = 0.65;
   TR.CROSS_WANT = 2;        // live crossings on the road ahead
   TR.CROSS_AHEAD = [70, 300];   // how far up the road one is laid
   TR.CROSS_SEE = 30;        // close enough for a tracker to call it
@@ -18454,8 +18472,11 @@ void main(){
       TR.dirty = true;
       const dir = bearing(AR.x, AR.z, on.t.pts[Math.min(on.i + 12, on.t.pts.length - 1)]);
       const easy = GM.cfg.difficulty === 'beginner';
-      if (LD.guide && easy) LD.guide.say('Tracks. ' + article(on.t.sp.name) + ' ' + on.t.sp.name.toLowerCase() + ', ' + ageWord(on.t, on.i) + ', heading ' + dir + '. Follow them and go quietly — if we can read them, it is still close. +' + TR.FIND_PTS + '.', 12);
-      else if (LD.guide) LD.guide.say('Tracks here, ' + ageWord(on.t, on.i) + ', heading ' + dir + '. Have a proper look at them before you follow — the field guide has the plates. +' + TR.FIND_PTS + '.', 12);
+      const herd = TR.herdWord(on.t);
+      // the width of the trampled ground is the count, so it is read out as one
+      const wide = herd ? ' Look how wide the ground is pushed about — that is ' + herd + ', not one animal.' : '';
+      if (LD.guide && easy) LD.guide.say('Tracks. ' + article(on.t.sp.name) + ' ' + on.t.sp.name.toLowerCase() + ', ' + ageWord(on.t, on.i) + ', heading ' + dir + '.' + wide + ' Follow them and go quietly — if we can read them, it is still close. +' + TR.FIND_PTS + '.', 12);
+      else if (LD.guide) LD.guide.say('Tracks here, ' + ageWord(on.t, on.i) + ', heading ' + dir + '.' + wide + ' Have a proper look at them before you follow — the field guide has the plates. +' + TR.FIND_PTS + '.', 12);
       LD.ui.announce('Tracks found');
     }
     // the payoff: you followed them and the animal really is there
@@ -18603,7 +18624,8 @@ void main(){
     const on = TR.onTrail, t = on.t;
     const key = !(LD.settings.coarse && IN.lastDevice !== 'keys') ? ' <span class="q">' + esc(IN.label('special')) + '</span>' : '';
     const who = (GM.cfg.difficulty === 'beginner' || t.g.logged || t.read) ? esc(t.sp.name) + ' tracks' : 'Tracks';
-    return '<button type="button" class="board" data-trk="read">' + who + ' · ' + esc(ageWord(t, on.i)) + key + '</button>';
+    const many = TR.herdWord(t);
+    return '<button type="button" class="board" data-trk="read">' + who + ' · ' + esc(ageWord(t, on.i)) + (many ? ' · ' + esc(many) : '') + key + '</button>';
   };
 
   /* ---------- drawing the prints ---------- */
@@ -18614,6 +18636,8 @@ void main(){
     hoof: [[0, 0, 0.42, 0.46]],
     lobed: [[0, 0.26, 0.4, 0.24], [-0.26, -0.2, 0.22, 0.22], [0.26, -0.2, 0.22, 0.22]],
     round: [[0, 0, 0.5, 0.46]],
+    // a scuff, not a footprint: three overlapping ellipses, so a trampled patch has no one shape
+    scuff: [[0, 0, 0.50, 0.34], [0.22, 0.13, 0.30, 0.26], [-0.21, -0.11, 0.27, 0.23]],
     hand: [[0, -0.15, 0.26, 0.24], [-0.26, 0.22, 0.09, 0.22], [-0.08, 0.3, 0.09, 0.24], [0.1, 0.3, 0.09, 0.24], [0.27, 0.2, 0.09, 0.2]],
     sprawl: [[0, 0, 0.26, 0.26], [-0.3, 0.24, 0.07, 0.2], [0, 0.32, 0.07, 0.2], [0.3, 0.24, 0.07, 0.2]],
     bird: [[0, 0.1, 0.06, 0.26], [-0.26, 0.2, 0.05, 0.22], [0.26, 0.2, 0.05, 0.22], [0, -0.22, 0.05, 0.16]],
@@ -18639,7 +18663,8 @@ void main(){
       const rx = b[2] * size, rz = b[3] * size;
       const y = W.heightAt(bx, bz) + up;
       const c0 = g.vert(bx, y, bz, col);
-      const N = 7;
+      // a hoof is small enough that eight segments is a circle; a metre-wide scuff is a hexagon
+      const N = size > 0.45 ? 13 : 7;
       for (let i = 0; i <= N; i++) {
         const th = i / N * U.TAU;
         const ox = Math.cos(th) * rx, oz = Math.sin(th) * rz;
@@ -18673,9 +18698,68 @@ void main(){
     if (!q || !q.road) return undefined;
     return (q.road.surfaceLift === undefined ? 0.4 : q.road.surfaceLift) + 0.012;
   }
+  /* HOW MANY WENT THROUGH, read off the width. This is the one piece of real tracking the path
+     adds that the prints cannot: a single animal leaves sign you have to crouch for, and a herd
+     leaves a corridor you can see from where you are standing. Saying it out loud is the point
+     -- otherwise the player sees a wider mark and learns nothing from it. */
+  TR.herdWord = function (t) {
+    const n = (t && t.g && t.g.members) ? t.g.members.length : 1;
+    if (n < TR.SCUFF_MIN) return '';
+    if (n >= 11) return 'a lot of them';
+    if (n >= 6) return 'a fair number of them';
+    return 'a few of them';
+  };
+
+  /** how wide a band this lot trampled, and 0 for a trail that is only prints */
+  TR.scuffWidth = function (t) {
+    const n = (t && t.g && t.g.members) ? t.g.members.length : 1;
+    if (n < TR.SCUFF_MIN) return 0;
+    return Math.min(TR.SCUFF_MAX, TR.SCUFF_W[0] + TR.SCUFF_W[1] * n);
+  };
+
+  /** the band of pushed-over grass and scuffed soil a herd leaves between its prints */
+  function layScuff(g, t) {
+    const w0 = TR.scuffWidth(t);
+    if (!w0) return;
+    /* NOT A RIBBON. This was first built as one continuous strip of triangles down the line of
+       travel, and no amount of colour matching stopped it reading as a flat grey carpet with a
+       straight edge lying on the grass -- because the terrain has a detail texture and a strip
+       has none, so its boundary shows however well its tone is matched. Five vertices across,
+       a noise-wobbled width and a mottled centre all failed the same way.
+       A trampled path is not a carpet. It is a great many overlapping scuffs, so that is what
+       this is: round soft marks scattered across the width, through the same `stamp` the prints
+       use, which already fades each one out at its edge and is already wound the right way up.
+       The randomness is sampled from the ground's own noise rather than Math.random, so the same
+       trail builds identically every time -- which the two-shots-of-one-frame control needs. */
+    const pts = t.pts, n = pts.length, gc = [0, 0, 0], m = TR.GROUND_MATCH;
+    const per = U.clamp(Math.round(w0), 1, 3);
+    for (let i = 1; i < n; i++) {
+      const p = pts[i], r = pts[i - 1];
+      const dx = p.x - r.x, dz = p.z - r.z, L = Math.hypot(dx, dz) || 1;
+      const nx = -dz / L, nz = dx / L;                      // across the line of travel
+      const f = i / (n - 1);
+      const taper = U.smooth(0, 0.07, f) * U.smooth(0, 0.07, 1 - f);
+      if (taper < 0.05) continue;
+      for (let j = 0; j < per; j++) {
+        const h1 = U.vnoise(p.x * 1.7 + j * 13.1, p.z * 1.7 + j * 7.3, 211);
+        const h2 = U.vnoise(p.x * 2.3 + j * 5.7, p.z * 2.3 + j * 19.4, 307);
+        const off = (h1 * 2 - 1) * w0 * 0.5 * taper;
+        const x = p.x + nx * off, z = p.z + nz * off;
+        W.groundColor(x, z, undefined, gc);
+        // older ground recovers: the grass stands back up and the scuff dusts over
+        const k = (TR.SCUFF_DARK[0] + TR.SCUFF_DARK[1] * f) * (0.95 + 0.10 * h2);
+        const col = [gc[0] * m * k, gc[1] * m * k * 0.99, gc[2] * m * k * 0.96];
+        const rim = [gc[0] * m, gc[1] * m, gc[2] * m];      // fades out into the ground
+        const size = (0.55 + 0.75 * h2) * Math.max(0.5, w0 * 0.55) * taper;
+        TR.stamp(g, x, z, h1 * U.TAU, size, 'scuff', col, roadLift(x, z), rim);
+      }
+    }
+  }
+
   function build() {
     const g = new Geo();
     for (const t of TR.trails) {
+      layScuff(g, t);
       const pts = t.pts;
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i], q = pts[i - 1];
@@ -18704,7 +18788,7 @@ void main(){
            carries no detail texture: matching `groundColor` still comes out lighter than the
            sand beside it. So the whole print is darker than the ground and simply fades out at
            its edge, which is what a shallow hollow in dry soil actually looks like. */
-        const rim = [GC[0] * 0.82, GC[1] * 0.80, GC[2] * 0.74];
+        const rim = [GC[0] * TR.GROUND_MATCH * 0.96, GC[1] * TR.GROUND_MATCH * 0.94, GC[2] * TR.GROUND_MATCH * 0.88];
         /* An impala's cloven print really is about 6 cm long, and at a standing eye height, on
            this renderer, 6 cm is nothing: a whole trail of them moved 166 pixels out of half a
            million, against 64 pixels of the renderer's own noise. Measured, not guessed -- see
