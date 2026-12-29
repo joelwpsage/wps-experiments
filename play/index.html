@@ -18223,7 +18223,7 @@ void main(){
 
   TR.WANT = 3;              // live trails near the player at any time
   TR.NEAR = 5.5;            // how close you have to be to a trail to notice it at all
-  TR.STEP = 2.0;            // metres between one print and the next
+  TR.STEP = 1.1;            // metres between one print and the next: about a walking stride
   TR.LEN = 210;             // how far back a trail is laid
   TR.FIND_PTS = 15;
   TR.BONUS = 130;           // for finding the animal at the end of its own tracks
@@ -18300,7 +18300,7 @@ void main(){
     let x = g.x, z = g.z;
     for (let i = n - 1; i >= 0; i--) {
       pts[i] = { x, z, y: 0 };
-      a += rnd(-0.22, 0.22);
+      a += rnd(-0.12, 0.12);                   // per STEP, so halving the step keeps the same wander
       // nothing walks into a dam or off the map, and a trail that does is a trail that lies
       for (let t = 0; t < 6; t++) {
         const nx = x + U.hx(a) * TR.STEP, nz = z + U.hz(a) * TR.STEP;
@@ -18626,7 +18626,7 @@ void main(){
     boot: [[0, 0.17, 0.19, 0.31], [0, -0.27, 0.15, 0.19]],
   };
   /** one print, pressed into the ground at (x,z) facing `ang`, as a flat ring of triangles */
-  function stamp(g, x, z, ang, size, foot, col, lift) {
+  function stamp(g, x, z, ang, size, foot, col, lift, rim) {
     const blobs = PRINT[foot] || PRINT.cloven;
     const ca = Math.cos(ang), sa = Math.sin(ang);
     /* `lift` is how far above the terrain to press the print. In the bush that is a centimetre
@@ -18643,7 +18643,7 @@ void main(){
       for (let i = 0; i <= N; i++) {
         const th = i / N * U.TAU;
         const ox = Math.cos(th) * rx, oz = Math.sin(th) * rz;
-        g.vert(bx + ox * ca - oz * sa, W.heightAt(bx + ox * ca - oz * sa, bz + ox * sa + oz * ca) + up - 0.003, bz + ox * sa + oz * ca, U.mul3(col, 2.3));
+        g.vert(bx + ox * ca - oz * sa, W.heightAt(bx + ox * ca - oz * sa, bz + ox * sa + oz * ca) + up - 0.003, bz + ox * sa + oz * ca, rim || U.mul3(col, 2.3));
       }
       /* WOUND THE RIGHT WAY UP. This fan was built clockwise seen from above, and the renderer
          culls back faces (`setCull(!o.twoSided)` in 10-gfx.js), so every print this routine has
@@ -18658,8 +18658,21 @@ void main(){
     }
   }
   /** one print, for anything else that needs to press spoor into the ground (burrow mouths).
-   *  Shared rather than copied, so a new print shape is drawn the same way wherever it appears. */
+   *  Shared rather than copied, so a new print shape is drawn the same way wherever it appears.
+   *  The two builders below call it THROUGH `TR.stamp` rather than directly, so that a test can
+   *  wrap it and see what is really being pressed -- the colour, the size and the lift. All three
+   *  have been wrong at some point, and none of them is visible from the outside otherwise. */
   TR.stamp = stamp;
+  const GC = [0, 0, 0];
+  /* A TRAIL CROSSES ROADS. A print pressed at terrain height under a road is buried beneath the
+     road's own mesh, which sits up to forty centimetres higher -- the same way every crossing in
+     the game was invisible until `road.surfaceLift` was recorded. Found by walking the measuring
+     rig straight off a dismount, which keeps you on the tar. */
+  function roadLift(x, z) {
+    const q = W.roadNear(x, z, 7);
+    if (!q || !q.road) return undefined;
+    return (q.road.surfaceLift === undefined ? 0.4 : q.road.surfaceLift) + 0.012;
+  }
   function build() {
     const g = new Geo();
     for (const t of TR.trails) {
@@ -18672,17 +18685,34 @@ void main(){
         const px = p.x - Math.sin(ang) * side, pz = p.z + Math.cos(ang) * side;
         // older sign is fainter: wind and dust take the edges off it first
         const f = i / (pts.length - 1);
-        // The ground plate now has its own gravel, grit and twig litter in it, which is exactly
-        // what a real print has to be picked out from -- and at first the prints lost that fight.
-        // A print is a hole: dark in the middle, and it reads as a hole only if it is clearly
-        // darker than anything the ground does by itself. A trail you have already cut is drawn
-        // harder still, because once you know it is there you can follow it, and that is fair.
-        const dark = (0.13 + 0.13 * (1 - f)) * (t.found ? 0.8 : 1);
-        // A kudu's print really is about 9 cm across, and at a standing eye height, at walking
-        // pace, on this renderer, 9 cm is nothing at all. Drawn at roughly twice life size with a
-        // floor under it, which is the smallest exaggeration that still lets you follow a line of
-        // them -- and it is the only thing here that is not true to life.
-        stamp(g, px, pz, ang + Math.PI / 2, Math.max(0.17, t.size * 1.85), t.foot, [dark * 0.86, dark * 0.72, dark * 0.6]);
+        /* A PRINT IS THE SAME EARTH, IN ITS OWN SHADOW -- so its colour comes from the ground's.
+           It used to be an absolute dark brown, and a dark brown albedo under this renderer's
+           sky term (`mix(uGndCol, uSkyCol, N.y*0.5+0.5)`, and a print faces straight up, so it
+           gets almost pure sky) came out MAUVE on yellow sand. Nobody had seen that, because
+           until the winding was fixed no print was reaching the screen at all. Taking the
+           ground's own colour and darkening it means the print is lit by exactly what the soil
+           around it is lit by, and can only ever read as a hollow in that soil.
+           A trail you have already cut is drawn harder: once you know it is there, following it
+           is fair. */
+        W.groundColor(px, pz, undefined, GC);
+        const dark = (0.46 - 0.10 * (1 - f)) * (t.found ? 0.86 : 1);
+        const col = [GC[0] * dark * 1.04, GC[1] * dark * 0.90, GC[2] * dark * 0.74];
+        /* NO BRIGHT LIP. The edge ring was first drawn as thrown-up dust, lighter than the soil,
+           and it read as a bright EYELET -- a line of prints looked like a row of little rings
+           lying on the grass. Pulling it down to the ground's own colour did not fix it either,
+           because the terrain's albedo is its vertex colour TIMES a detail texture, and a print
+           carries no detail texture: matching `groundColor` still comes out lighter than the
+           sand beside it. So the whole print is darker than the ground and simply fades out at
+           its edge, which is what a shallow hollow in dry soil actually looks like. */
+        const rim = [GC[0] * 0.82, GC[1] * 0.80, GC[2] * 0.74];
+        /* An impala's cloven print really is about 6 cm long, and at a standing eye height, on
+           this renderer, 6 cm is nothing: a whole trail of them moved 166 pixels out of half a
+           million, against 64 pixels of the renderer's own noise. Measured, not guessed -- see
+           `tests/play/spoor.js`. Drawn about four times life size at roughly a stride apart,
+           which is the smallest pair of numbers that makes a line of them followable, and it is
+           the only thing here that is not true to life. */
+        const lift = roadLift(px, pz);
+        TR.stamp(g, px, pz, ang + Math.PI / 2, Math.max(0.26, t.size * 2.85), t.foot, col, lift, rim);
       }
     }
     if (TR.geom) G.freeGeom(TR.geom);
@@ -18714,7 +18744,7 @@ void main(){
           const px = p.x - Math.sin(ang) * side, pz = p.z + Math.cos(ang) * side;
           // a crossing on bare road is the clearest sign in the game, and once read, clearer still
           const dark = (c.read ? 0.2 : 0.26) * (1 - 0.12 * L);
-          stamp(g, px, pz, ang + Math.PI / 2, size, c.foot, [dark * 0.86, dark * 0.72, dark * 0.6], c.lift);
+          TR.stamp(g, px, pz, ang + Math.PI / 2, size, c.foot, [dark * 0.86, dark * 0.72, dark * 0.6], c.lift);
         }
       }
     }
