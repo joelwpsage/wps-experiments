@@ -10752,6 +10752,7 @@ void main(){
     if (LD.tracks) LD.tracks.reset();
     if (LD.danger) LD.danger.reset();
     if (LD.spot) LD.spot.reset();
+    if (LD.guests) LD.guests.reset();
     // the lodge the player is staying at is built either way, because the drive leaves past it
     if (LD.arrival) LD.arrival.prepare();
     GM.state = 'drive'; GM.overlay = null;
@@ -10936,6 +10937,7 @@ void main(){
     if (LD.beanimal) LD.beanimal.update(dt, inp);
     if (LD.arrival) LD.arrival.update(dt, inp);
     if (LD.tracks) LD.tracks.update(dt);
+    if (LD.guests) LD.guests.update(dt);
     if (!onArrival && LD.guide) LD.guide.update(dt);
     GM.updateCamSubject();
     if (LD.photo) LD.photo.update(dt);
@@ -11314,6 +11316,8 @@ void main(){
     d.score += e.pts.total;
     // you read its tracks across the road and then went and found it
     if (e.level === 'species' && LD.tracks && LD.tracks.onLogged) LD.tracks.onLogged(o.g);
+    // and somebody in the back may have come all this way hoping for exactly that
+    if (LD.guests && LD.guests.onLogged) LD.guests.onLogged(e);
     // Found by ear: heard it, turned, found it, and called it right, with no bearing given.
     if (e.level === 'species' && !o.g.hinted && o.g.heardAt !== undefined
         && d.elapsed - o.g.heardAt <= GM.EAR_WINDOW) {
@@ -15584,6 +15588,13 @@ void main(){
     if (GD.leopardCalled && !GD.leopardFound && GD.leopardSpot) {
       GD.say('The leopard? ' + bearingFrom(V.x, V.z, GD.leopardSpot.x, GD.leopardSpot.z).replace(/^/, 'Still ') + ' of us, in the trees. Take it slowly and look up — they lie along the branch, not across it.', 11);
       return true;
+    }
+    /* WHAT THE PEOPLE IN THE BACK ARE HOPING FOR. Asking the guide is the only place this is
+       recalled mid-drive, which is also how it works in a real vehicle -- nobody hands you a
+       list. Half the time, so the general advice is not crowded out of a channel it owns. */
+    if (LD.guests && LD.guests.remind && Math.random() < 0.5) {
+      const r = LD.guests.remind();
+      if (r) { GD.say(r, 11); return true; }
     }
     const general = [
       'Nothing on me right now. Keep the speed down and let the bush come to us.',
@@ -28582,6 +28593,287 @@ void main(){
     hook: () => CD.hook || null,
   };
 })();
+/* ==== src/99-guests.js — the people in the back ====
+   Everything in this game so far is about the bush. Nothing in it was about the JOB, which is
+   not naturalism: it is taking four or five people who have paid for this out into the dark and
+   bringing them back having had a morning. A guide is not scored on what is out there. A guide
+   is scored on whether the people in the back got something out of it.
+
+   Three things, and no more than three, because a service job modelled badly is admin:
+
+   1. WANTS. Each guest is hoping for ONE thing, and the thing is always something that could
+      really turn up here this morning -- drawn from the species the reserve and the hour can
+      actually produce, never from a list of nice animals. A want that cannot be met is not a
+      goal, it is a tax. One guest always wants nothing in particular, which is both true to life
+      and the control that proves the paying is tied to the wanting.
+   2. ATTENTION. It falls while nothing happens and lifts when something does -- a sighting, a
+      track read, a pile read. This is the one thing a new guide gets wrong: they drive, and
+      driving is not the job. The guide says so when it goes.
+   3. THE STOP. Every real drive stops. Coffee on the bonnet at first light, a drink at a view
+      at the end of the day. Stop the vehicle somewhere worth stopping, in the right part of the
+      day, and stay stopped -- and the morning becomes a morning rather than a transect.
+
+   Nothing here knows a guest's name or anything about them beyond where they are sitting and
+   what they are hoping for, and the lines are written so that it never needs to. */
+'use strict';
+(function () {
+  const LD = window.LD, U = LD.U, W = LD.world, V = LD.veh, GM = LD.game;
+  const GU = LD.guests = {};
+
+  GU.MIN = 3; GU.MAX = 5;   // the last seat always wants nothing, so three is two real wants
+  GU.WANT_PTS = 120;          // for delivering the one thing somebody came for
+  GU.ALL_PTS = 150;           // for everybody getting theirs
+  GU.STOP_PTS = 60;
+  GU.STOP_SECS = 45;          // stationary, somewhere worth being stationary
+  GU.STOP_RANGE = 80;         // metres: how near a place you have to be for it to be the place
+  GU.DAWN_END = 8.5;          // coffee stop
+  GU.DUSK_START = 16.5;       // sundowner
+  GU.FADE = 0.30;             // attention lost per hour of nothing happening
+  GU.LIFT = 0.26;             // regained for each thing that does
+  GU.LOW = 0.45;
+  GU.BRIEF_AT = 25;           // seconds into the drive before the guide runs through the party
+  /* WHAT A PERSON ACTUALLY ASKS FOR. The first version weighted by abundance, which is exactly
+     backwards: it produced a family in the back row hoping for an Egyptian goose. Nobody flies
+     here for a goose. A want is for something you would NOT see by accident, so the weight is
+     the inverse -- and it is for a mammal you could not miss if it were there, with one
+     exception that is also true to life: the seat that is a birder asks for a bird.
+     Rare wants are rationed to one. A party who all want leopard is not a party, it is a
+     difficulty setting. */
+  GU.WANT_SH = 0.45;          // metres at the shoulder: below this nobody travels to see it
+  GU.RARE = 1.0;              // eco.ab below this counts as a long shot
+  GU.wantable = function (sp, bird) {
+    if (!sp || !sp.eco) return false;
+    if (bird) return sp.group === 'bird' && !sp.eco.aquatic;
+    if (sp.group !== 'mammal') return false;
+    return ((sp.model && sp.model.base && sp.model.base.sh) || 0) >= GU.WANT_SH;
+  };
+
+  const BIRDER = 'the birder';
+  const WHO = [
+    'the one with the long lens', 'the two on honeymoon', BIRDER, 'the child in the middle row',
+    'the couple from the next chalet', 'the one by the window', 'the family in the back row',
+    'the two who asked about the sunrise', 'the one who has been here before', 'the pair with the flask',
+  ];
+  /* Half these seats are more than one person, and the first version wrote "the two on honeymoon
+     IS hoping for a serval". Nothing here knows a guest's name, their pronouns or anything else
+     about them, and it does not need to -- but it does need to count them. */
+  const MANY = /^the (two|couple|family|pair)\b/;
+  const verb = (who) => (MANY.test(who) ? 'are' : 'is');
+  const GLAD = 'just glad to be out here';
+  const REACTION = [
+    'have not put the camera down since.',
+    'went completely quiet, which is the best review you get in this job.',
+    'asked me to stop the engine, which tells you everything.',
+    'will be telling people about that at dinner.',
+    'got exactly what they came for.',
+  ];
+
+  /* STATE ONLY, AND IT IS CALLED AT LOAD. `GU.reset` builds a party, and building one needs
+     `GU.pool`, which is assigned further down the file and is therefore still undefined while
+     the module is being evaluated -- the whole game failed to boot with "GU.pool is not a
+     function" the first time this was one function. That is the same trap `TR.pathMask` fell
+     into last week, and the suites cannot see it: they wait on `LD.debug.ready`, which simply
+     never arrives. So the fields a drive needs are set here, and a party is only ever built
+     when a drive starts. */
+  GU.clear = function () {
+    GU.party = []; GU.att = 1; GU.stopped = 0; GU.stopDone = null; GU.stopPts = 0;
+    GU.delivered = 0; GU.allDone = false; GU.pts = 0; GU.lowSaid = false;
+    GU.lastHour = null; GU.mark = 0; GU.said = 0;
+  };
+  GU.clear();
+
+  GU.reset = function () {
+    GU.clear();
+    const pool = GU.pool(false), birds = GU.pool(true);
+    if (!pool.length) return;                     // no plausible want: carry nobody rather than lie
+    const n = GU.MIN + Math.floor(Math.random() * (GU.MAX - GU.MIN + 1));
+    const whos = WHO.slice();
+    const used = {};
+    let rares = 0;
+    const wt = (sp) => 1 / (0.5 + (sp.eco.ab || 0.2));
+    for (let i = 0; i < n; i++) {
+      const who = whos.splice(Math.floor(Math.random() * whos.length), 1)[0];
+      // the last seat always wants nothing in particular: true to life, and the control
+      if (i === n - 1) { GU.party.push({ who, want: null, got: false }); break; }
+      const from = (who === BIRDER && birds.length) ? birds : pool;
+      const can = from.filter((sp) => !used[sp.id] && (rares < 1 || (sp.eco.ab || 1) >= GU.RARE));
+      if (!can.length) { GU.party.push({ who, want: null, got: false }); continue; }
+      let tot = 0; for (const sp of can) tot += wt(sp);
+      let r = Math.random() * tot, pick = can[can.length - 1];
+      for (const sp of can) { r -= wt(sp); if (r <= 0) { pick = sp; break; } }
+      used[pick.id] = true;
+      if ((pick.eco.ab || 1) < GU.RARE) rares++;
+      GU.party.push({ who, want: pick, got: false });
+    }
+  };
+
+  /* WHAT THIS RESERVE, THIS SEASON AND THIS HOUR CAN ACTUALLY PRODUCE. `WL.expected` is the same
+     term the populator weights by, so a want is drawn from the identical distribution that
+     decides what is standing out there -- not from a wish list. The habitat test is the second
+     half of it: a reserve with no water cannot produce a hippo however willing the hour is. */
+  GU.habsHere = function () {
+    if (GU._habs && GU._habsFor === (W.MAP && W.MAP.name)) return GU._habs;
+    const set = {}, N = 22, HALF = W.SIZE / 2;
+    for (let i = 0; i < N; i++) for (let k = 0; k < N; k++) {
+      set[W.habAt(-HALF + (i + 0.5) / N * W.SIZE, -HALF + (k + 0.5) / N * W.SIZE)] = true;
+    }
+    GU._habs = Object.keys(set).map(Number);
+    GU._habsFor = W.MAP && W.MAP.name;
+    return GU._habs;
+  };
+  GU.pool = function (bird) {
+    const WL = LD.wild, cfg = GM.cfg;
+    if (!WL || !WL.bands || !LD.SPECIES || !W.MAP) return [];
+    const bands = WL.bands(cfg.hour === undefined ? 7 : cfg.hour, cfg.season, cfg.weather);
+    const habs = GU.habsHere();
+    const out = [];
+    for (const sp of LD.SPECIES) {
+      if (!sp.eco || sp.eco.act === 'oxpecker') continue;
+      if (!GU.wantable(sp, bird)) continue;
+      if (!(WL.expected(sp, bands) > 0)) continue;
+      let ok = false;
+      for (const h of habs) if ((sp.eco.hab[h] || 0) > 0.12) { ok = true; break; }
+      if (ok) out.push(sp);
+    }
+    return out;
+  };
+
+  /** the outstanding wants, in seat order */
+  GU.wanting = () => GU.party.filter((g) => g.want && !g.got);
+  GU.wantIds = () => GU.party.filter((g) => g.want).map((g) => g.want.id);
+
+  /** the line Sipho gives at the start, and the one he gives when you ask him later */
+  GU.brief = function () {
+    const w = GU.wanting();
+    if (!GU.party.length) return '';
+    /* TWO NAMED, AND THE REST COUNTED. Five of these in one line is a paragraph, and a
+       paragraph is what put the toast stack off the bottom of a phone. The rest are what
+       `GU.remind` is for: ask Sipho and he goes through them one at a time. */
+    const bits = w.slice(0, 2).map((g) => g.who + ' ' + verb(g.who) + ' hoping for ' + article(g.want.name) + ' ' + g.want.name.toLowerCase());
+    if (bits.length) bits[0] = bits[0].charAt(0).toUpperCase() + bits[0].slice(1);
+    const more = w.length - bits.length;
+    if (!bits.length) return 'You have ' + count(GU.party.length) + ' in the back, and they are all ' + GLAD + '.';
+    return 'You have ' + count(GU.party.length) + ' in the back. ' + bits.join(', ') + '. '
+      + (more ? (more === 1 ? 'One more is hoping for something too. ' : count(more) + ' more are hoping for something too. ') : '')
+      + 'Ask me and I will go through them.';
+  };
+  GU.remind = function () {
+    const w = GU.wanting();
+    if (!w.length) return null;
+    const g = w[Math.floor(Math.random() * w.length)];
+    return 'Worth remembering ' + g.who + ' ' + verb(g.who) + ' still hoping for ' + article(g.want.name) + ' '
+      + g.want.name.toLowerCase() + '. ' + (g.want.where ? g.want.where.split('.')[0] + '.' : 'Keep an eye out.');
+  };
+  const article = (n) => (/^[aeiou]/i.test(n) ? 'an' : 'a');
+  // the rest of this game writes small numbers out, and a line Sipho says is prose, not a readout
+  const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const count = (n) => (n <= 10 ? WORD[n] : String(n));
+
+  /** called from the game's identify path, once a species-level entry is logged */
+  GU.onLogged = function (e) {
+    if (!e || e.level !== 'species') return;
+    const d = GM.drive;
+    for (const g of GU.party) {
+      if (g.got || !g.want || g.want.id !== e.id) continue;
+      g.got = true; GU.delivered++; GU.att = 1;
+      if (d) { d.score += GU.WANT_PTS; GU.pts += GU.WANT_PTS; d.guestPts = (d.guestPts || 0) + GU.WANT_PTS; }
+      if (LD.guide) LD.guide.say('That is what ' + g.who + ' came for. They '
+        + REACTION[Math.floor(Math.random() * REACTION.length)] + ' +' + GU.WANT_PTS + '.', 12);
+      if (LD.ui) LD.ui.announce('They got what they came for');
+    }
+    if (!GU.allDone && GU.party.some((g) => g.want) && !GU.wanting().length) {
+      GU.allDone = true;
+      if (d) { d.score += GU.ALL_PTS; GU.pts += GU.ALL_PTS; d.guestPts = (d.guestPts || 0) + GU.ALL_PTS; }
+      if (LD.guide) LD.guide.say('Everybody in this vehicle has now seen the thing they were hoping for. That does not happen often. +' + GU.ALL_PTS + '.', 12);
+      if (LD.ui) LD.ui.announce('Everyone got theirs');
+    }
+  };
+
+  /** somewhere worth switching the engine off: a water, the koppie, a view over the river */
+  GU.placeHere = function (x, z) {
+    if (!W.MAP) return null;
+    let best = null, bd = GU.STOP_RANGE;
+    for (const wp of (W.MAP.waterholes || [])) {
+      const q = Math.hypot(wp.x - x, wp.z - z);
+      if (q < bd) { bd = q; best = wp.name || 'the water'; }
+    }
+    const kp = W.MAP.koppie;
+    if (kp) { const q = Math.hypot(kp.x - x, kp.z - z); if (q < kp.r + GU.STOP_RANGE && q < bd + kp.r) best = best || 'the koppie'; }
+    if (!best && W.habAt(x, z) === W.HAB.RIVER) best = 'the river';
+    return best;
+  };
+  /** the two ends of the day a drive actually stops in */
+  GU.stopWindow = function (hour) {
+    if (hour <= GU.DAWN_END) return 'coffee';
+    if (hour >= GU.DUSK_START) return 'a drink';
+    return null;
+  };
+
+  /* WHAT COUNTS AS SOMETHING HAPPENING. Rather than reach into four other modules and have each
+     of them tell this one, it watches the counters those modules already keep. A number that has
+     gone up is a thing that happened, whoever made it happen, and a module added later is counted
+     for free the day its counter is added here. */
+  function marker() {
+    const d = GM.drive, TR = LD.tracks;
+    let m = d && d.entries ? d.entries.length : 0;
+    if (TR) m += (TR.found || 0) + (TR.crossFound || 0) + (TR.crossRead || 0) + (TR.dungFound || 0) + (TR.dungRead || 0);
+    return m;
+  }
+
+  GU.update = function (dt) {
+    const d = GM.drive;
+    if (!d || GM.state !== 'drive' || !GU.party.length) return;
+    if (GU.lastHour === null) { GU.lastHour = d.hour; GU.mark = marker(); }
+    /* THE BRIEFING IS SAID FROM HERE, A MINUTE IN, not from the welcome toast on frame one.
+       It was in `GM.welcomeText()` first, which is the one place that opening line is written
+       and therefore looked like the right home for it. On a 375-wide phone the extra sixty words
+       pushed the toast stack clean off the bottom of the screen under the guided-tour card, and
+       `tour.js` caught it. Moving it to its own line did not fix that by itself -- a guide line
+       is a toast too, so all it did was change which of the three overflowed.
+       So it waits. This is both the fix and the truer behaviour: nobody recites the manifest
+       the instant the engine starts, it comes up once you are rolling. And here it is
+       route-independent by construction rather than by two call sites agreeing. */
+    if (!GU.said && d.elapsed >= GU.BRIEF_AT && !(LD.arrival && LD.arrival.on)) {
+      GU.said = 1;
+      if (LD.guide) LD.guide.say(GU.brief(), 15);
+    }
+    // attention falls with the clock, not with the frame rate
+    const dh = Math.max(0, d.hour - GU.lastHour);
+    GU.lastHour = d.hour;
+    GU.att = U.clamp(GU.att - GU.FADE * dh, 0, 1);
+    const m = marker();
+    if (m > GU.mark) { GU.att = U.clamp(GU.att + GU.LIFT * (m - GU.mark), 0, 1); GU.mark = m; }
+
+    // the stop
+    const moving = Math.abs(V.speed || 0) > 0.3 || (LD.arrival && LD.arrival.on);
+    const where = moving ? null : GU.placeHere(V.x, V.z);
+    const win = GU.stopWindow(d.hour);
+    if (where && win && !GU.stopDone) {
+      GU.stopped += dt;
+      if (GU.stopped >= GU.STOP_SECS) {
+        GU.stopDone = where; GU.stopPts = GU.STOP_PTS; GU.att = 1;
+        d.score += GU.STOP_PTS; GU.pts += GU.STOP_PTS; d.guestPts = (d.guestPts || 0) + GU.STOP_PTS;
+        if (LD.guide) LD.guide.say(win === 'coffee'
+          ? 'Right — flask out, everybody off the vehicle side you got on. Coffee at ' + where + ' is half of why people come. +' + GU.STOP_PTS + '.'
+          : 'This will do. Engine off, drinks on the bonnet, and we watch the light go at ' + where + '. +' + GU.STOP_PTS + '.', 13);
+        if (LD.ui) LD.ui.announce(win === 'coffee' ? 'Coffee stop' : 'Sundowners');
+      }
+    } else GU.stopped = 0;
+
+    if (GU.att < GU.LOW && !GU.lowSaid) {
+      GU.lowSaid = true;
+      if (LD.guide) LD.guide.say('It has gone quiet in the back. That is not the bush being empty, it is us covering ground — stop somewhere, switch off, and let them look at something.', 12);
+    }
+    if (GU.att > 0.8) GU.lowSaid = false;
+  };
+
+  GU.summary = function (d) {
+    if (!GU.party.length) return null;
+    return { n: GU.party.length, wants: GU.party.filter((g) => g.want).length,
+      got: GU.delivered, all: GU.allDone, att: +GU.att.toFixed(2),
+      stop: GU.stopDone || null, pts: (d && d.guestPts) || GU.pts };
+  };
+})();
 /**
  * src/99-radio.js — the channel: the other guides, and the one thing that never goes on it.
  *
@@ -29052,6 +29344,9 @@ void main(){
     { id: 'ten-in-a-drive', tier: 'bronze', name: 'Ten before breakfast', cite: 'Name ten species on one drive.', drive: (s) => (s.speciesIds || []).length >= 10 },
     { id: 'first-frame', tier: 'bronze', name: 'The first frame', cite: 'Take a photograph worth three stars.', drive: (s) => n(s.photo && s.photo.best && s.photo.best.stars) >= 3 },
     { id: 'read-the-ground', tier: 'bronze', name: 'Read the ground', cite: 'Find spoor on foot and read it.', drive: (s) => n(s.tracks && s.tracks.found) >= 1 },
+    /* The job, rather than the bush. A guide is not scored on what is out there. */
+    { id: 'drinks-on-the-bonnet', tier: 'bronze', name: 'Drinks on the bonnet', cite: 'Stop somewhere worth stopping, at the right end of the day, and stay stopped.', drive: (s) => !!(s.guests && s.guests.stop) },
+    { id: 'everyone-got-theirs', tier: 'gold', name: 'Everyone got theirs', cite: 'Every guest who was hoping for something saw it.', drive: (s) => !!(s.guests && s.guests.all) },
     { id: 'after-dark', tier: 'bronze', name: 'After dark', cite: 'Finish a night drive.', drive: (s) => (s.cfg || {}).slot === 'night' },
     { id: 'eyes-up', tier: 'bronze', name: 'Eyes up', cite: 'Put the drone in the air.', drive: (s) => n(s.drone && s.drone.flights) >= 1 },
     { id: 'something-in-the-night', tier: 'bronze', name: 'Something in the night', cite: 'Have a camera trap catch a species while you were away.', drive: (s) => n(s.camtrap && s.camtrap.species) >= 1 },
@@ -29363,6 +29658,7 @@ void main(){
   GM.summarise = function (d, st, reason) {
     const s = _summarise.call(GM, d, st, reason);
     try { if (LD.tracks && LD.tracks.summary && !s.tracks) s.tracks = LD.tracks.summary(d); } catch (e) { s.tracks = null; }
+    try { if (LD.guests && LD.guests.summary && !s.guests) s.guests = LD.guests.summary(d); } catch (e) { s.guests = null; }
     try { if (LD.camtrap && LD.camtrap.summary && !s.camtrap) s.camtrap = LD.camtrap.summary(d); } catch (e) { s.camtrap = null; }
     return s;
   };
