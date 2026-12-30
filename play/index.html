@@ -8523,7 +8523,7 @@ void main(){
         let maxD = df.maxD;
         if (eco.nearRoad) maxD = Math.min(maxD, 42);
         if (opt.near) maxD = Math.min(maxD, opt.near);
-        const minD = Math.max(df.minD * (eco.nearRoad ? 0.5 : 1), roadRoom(sp));
+        const minD = placeRoom(sp, p.x, p.z);
         const d = rp.road.hw + minD + Math.max(0, maxD - minD) * Math.pow(rng(), df.k);
         x = p.x - p.tz * side * d; z = p.z + p.tx * side * d;
         if (offRoad(x, z, minD + 8) < Math.max(3.5, minD * 0.85)) continue;      // another bend or a junction may run closer than the road it was measured from
@@ -8681,7 +8681,7 @@ void main(){
       }
     }
     if ((beh === 'lie' || beh === 'lieFlat' || beh === 'sit' || beh === 'stand') && eco.shade && cfg.env && cfg.env.el > 22 && cfg.weather !== 'overcast' && cfg.weather !== 'rain') {
-      const room = roadRoom(sp) + 2;
+      const room = roadRoom(sp, cx, cz) + 2;
       const sh = W.shadeSpots.nearest(cx, cz, first ? 70 : 110, (o) => o.used < 1 && offRoad(o.x, o.z, room + 6) > room);
       if (sh) {
         if (!first && U.dist(cx, cz, sh.x, sh.z) > 25) { g.tx = sh.x; g.tz = sh.z; g.nextBeh = beh; return startWalk(g); }
@@ -8711,7 +8711,32 @@ void main(){
   /** how much room this species keeps between itself and the road. Animals that bolt keep some of their flight distance
    *  (less where they are used to traffic: a vehicle that stays on the road at a gentle pace can always pass);
    *  those that stand their ground are given real room. */
-  function roadRoom(sp) { const eco = sp.eco, df = DIFF[cfg.difficulty] || DIFF.expert; return eco.flee ? Math.max(2.5, (eco.flee * 0.9 + 2) * df.shy) : eco.alert * 0.45 + 8; }
+  /** THE ROOM A GROUP IS GIVEN WHEN IT IS FIRST PUT DOWN BESIDE A ROAD: the species' own
+      flight distance, floored by the difficulty, and then multiplied by whatever this ground
+      remembers about being pushed about.
+      THE SHY MULTIPLIER GOES ON THE WHOLE FLOOR, not just on the species' own figure. Applied
+      inside roadRoom() alone it was invisible for most animals on most settings -- an impala's
+      own room is about 3 m on beginner and the difficulty floor is 6, so the floor won and a
+      species at the very ceiling of its grudge moved not one metre. Measured before this was
+      split out: 17.37 m mean off the road with the ledger full, 17.37 m with it wiped.
+      It is a named function, and exposed below, so a check can ask the game what room it would
+      give rather than infer it from where the animals ended up -- which cannot be done, because
+      changing one species' placement changes every random draw after it. */
+  function placeRoom(sp, x, z) {
+    const eco = sp.eco, df = DIFF[cfg.difficulty] || DIFF.expert;
+    return Math.max(df.minD * (eco.nearRoad ? 0.5 : 1), roadRoom(sp))
+      * (LD.land ? LD.land.shyness(sp, x, z) : 1);
+  }
+  function roadRoom(sp, x, z) {
+    const eco = sp.eco, df = DIFF[cfg.difficulty] || DIFF.expert;
+    const base = eco.flee ? Math.max(2.5, (eco.flee * 0.9 + 2) * df.shy) : eco.alert * 0.45 + 8;
+    /* AND HOW MUCH EXTRA ROOM IT KEEPS BECAUSE OF WHAT HAPPENED HERE BEFORE. 96-land.js carries
+       a per-species, per-place memory of being pushed about, and this is the one place in the
+       game that decides how far off the road an animal settles -- so it is the one place the
+       memory has to reach. Without a position it is the plain figure, which is what every
+       caller got before the memory existed. */
+    return x === undefined || !LD.land ? base : base * LD.land.shyness(sp, x, z);
+  }
   function layout(g, cx, cz, kind, beh) {
     const sz = g.size, n = g.members.length, eco = g.eco;
     const tight = beh === 'lie' || beh === 'lieFlat' || beh === 'sit' || beh === 'wallow' || beh === 'drink';
@@ -8761,7 +8786,7 @@ void main(){
       if (!W.inBounds(x, z, 60)) continue;
       if (!g.eco.aquatic && W.waterDepthAt(x, z) > -0.2) continue;
       if (suit(g.sp, x, z) < 0.25) continue;
-      const room = roadRoom(g.sp) + g.radius * 0.7;
+      const room = roadRoom(g.sp, g.x, g.z) + g.radius * 0.7;
       if (t < 10 && offRoad(x, z, room + 6) < room) continue;                 // settle clear of the road (they may still cross it on the way)
       g.tx = x; g.tz = z; g.nextBeh = null;
       return true;
@@ -9002,7 +9027,7 @@ void main(){
       return startWalk(g);
     }
     if ((nb === 'lie' || nb === 'lieFlat') && g.eco.shade && cfg.env.el > 22) {
-      const room = roadRoom(g.sp) + 2;
+      const room = roadRoom(g.sp, g.x, g.z) + 2;
       const sh = W.shadeSpots.nearest(g.x, g.z, 110, (o) => o.used < 1 && offRoad(o.x, o.z, room + 6) > room);
       if (sh && U.dist(g.x, g.z, sh.x, sh.z) > 14) { sh.used++; g.tx = sh.x - cfg.env.sunDir[0] * 1.5; g.tz = sh.z - cfg.env.sunDir[2] * 1.5; g.nextBeh = nb; return startWalk(g); }
     }
@@ -9202,7 +9227,7 @@ void main(){
       if (coming && vs > 2 && !(g.cautionT > 0)) { g.cautionT = 45; emit('caution', g, { dist: d }); }
       if (still && g.state !== 'threat' && g.beh !== 'walk' && !(g.waitT < 0)) {
         g.waitT = (g.waitT || 0) + dt;
-        const room = roadRoom(g.sp) + g.radius * 0.7;
+        const room = roadRoom(g.sp, g.x, g.z) + g.radius * 0.7;
         if (g.waitT > 6 && stepAside(g, [room + 6, room + 16, room], 1.5)) { g.waitT = -40; emit('giveway', g); }
       }
     }
@@ -9780,8 +9805,8 @@ void main(){
     else WL.sceneT = 12;
   }
   WL.updateScenes = function (s) { scheduleScenes(s); updateScenes(s); };
+  WL.debug = Object.assign(WL.debug || {}, { placeRoom, roadRoom });
 })();
-
 /* ==== src/51-life.js — memory and alarm: what makes the bush feel inhabited rather than placed ====
    This module exists because of a specific criticism of open-world games, and it is worth writing
    down because it decided the design. Every account of why Grand Theft Auto's world feels alive
@@ -10753,6 +10778,8 @@ void main(){
     if (LD.danger) LD.danger.reset();
     if (LD.spot) LD.spot.reset();
     if (LD.guests) LD.guests.reset();
+    if (LD.land) LD.land.startDrive();
+    GM._lastRoad = null;
     // the lodge the player is staying at is built either way, because the drive leaves past it
     if (LD.arrival) LD.arrival.prepare();
     GM.state = 'drive'; GM.overlay = null;
@@ -10938,6 +10965,12 @@ void main(){
     if (LD.arrival) LD.arrival.update(dt, inp);
     if (LD.tracks) LD.tracks.update(dt);
     if (LD.guests) LD.guests.update(dt);
+    if (LD.land) LD.land.update(dt);
+    /* WHICH ROADS YOU HAVE ACTUALLY DRIVEN. Only when the wheels are on one and turning:
+       sitting at a junction with the engine off is not having driven the road. */
+    if (LD.land && V.road && V.roadName && Math.abs(V.speed || 0) > 0.5 && V.roadName !== GM._lastRoad) {
+      GM._lastRoad = V.roadName; LD.land.onRoad(V.roadName);
+    }
     if (!onArrival && LD.guide) LD.guide.update(dt);
     GM.updateCamSubject();
     if (LD.photo) LD.photo.update(dt);
@@ -11111,6 +11144,15 @@ void main(){
       if (LD.sound && LD.sound.on && V.cam) LD.sound.onEvent(e, V.cam);
       const g = e.g, name = g.logged ? g.sp.name.toLowerCase() : (g.sp.group === 'bird' ? 'bird' : 'animal') + (g.members.length > 1 ? 's' : '');
       const k = g.sensitive || g.sp.rarity === 'rare' ? 1.5 : 1;
+      /* THE LAND HEARS IT WHETHER OR NOT WE CHARGE FOR IT. Below, a first flush from a vehicle
+         inside the limit is let off with a warning, and the drone's first alert is free. The
+         animal was still put to flight, so 96-land.js records it either way: a memory that only
+         held what we billed for would be a record of our scoring, not of what happened.
+         Weighted, because standing too close and driving something off are not the same thing. */
+      if (LD.land) {
+        const W_ = { crowd: 0.6, dronealert: 0.7, pursuit: 1.2, nearmiss: 1.3 }[e.type];
+        if (W_ !== undefined || e.type === 'flee') LD.land.onDisturb(g, W_ === undefined ? 1 : W_);
+      }
       if (e.type === 'alert') {
         // a word from the tracker when animals first notice the vehicle, so there is time to do the right thing
         if (LD.settings.hints && GM.cfg.difficulty !== 'expert' && g.dist < 110 && d.elapsed - (d.alertTipT === undefined ? -99 : d.alertTipT) > 16) {
@@ -11318,6 +11360,8 @@ void main(){
     if (e.level === 'species' && LD.tracks && LD.tracks.onLogged) LD.tracks.onLogged(o.g);
     // and somebody in the back may have come all this way hoping for exactly that
     if (LD.guests && LD.guests.onLogged) LD.guests.onLogged(e);
+    // and the reserve keeps its own note of where your sightings come from
+    if (LD.land && LD.land.onLogged) LD.land.onLogged(e, o.g.x, o.g.z);
     // Found by ear: heard it, turned, found it, and called it right, with no bearing given.
     if (e.level === 'species' && !o.g.hinted && o.g.heardAt !== undefined
         && d.elapsed - o.g.heardAt <= GM.EAR_WINDOW) {
@@ -11398,6 +11442,13 @@ void main(){
     if (d.obs) { d.obs.g.pendingId = false; d.obs = null; }
     const st = V.stats;
     const sum = GM.summary = GM.summarise(d, st, reason);
+    /* THE LIVE SCORE IS KEPT because the next line spends it. `unnamed` below is worked out by
+       holding the named components against what the HUD has been showing, and the moment
+       `d.score` becomes the total that comparison is against the answer rather than the
+       evidence: summarise this drive a second time and it would report `steady + clean` as
+       points nobody claimed. Nothing in the game summarises twice. A test will. */
+    d.liveScore = d.score; d.scored = true;
+    if (LD.land) { try { LD.land.endDrive(); } catch (e) { if (LD.debug) LD.debug.lastError = String(e); } }
     d.score = sum.total;
     const key = GM.cfg.difficulty + '/' + GM.cfg.mode;
     if (typeof GM.best[key] !== 'number' || sum.total > GM.best[key]) { sum.newBest = sum.entries.length > 0; GM.best[key] = sum.total; LD.store.set('best', GM.best); }
@@ -11430,6 +11481,10 @@ void main(){
     const guideS = LD.guide ? LD.guide.summary(d) : null;
     const radioS = LD.radio ? LD.radio.summary(d) : null;
     const vehS = LD.vehicles ? LD.vehicles.summary(d) : null;
+    const landS = LD.land && LD.land.summary ? LD.land.summary() : null;
+    const tracksS = LD.tracks && LD.tracks.summary ? LD.tracks.summary(d) : null;
+    const guestsS = LD.guests && LD.guests.summary ? LD.guests.summary(d) : null;
+    const trapS = LD.camtrap && LD.camtrap.summary ? LD.camtrap.summary(d) : null;
     const wxS = LD.weather ? LD.weather.summary(d) : null;
     /* The HUD score and the summary total used to disagree, and the leopard was the proof:
        86-guide.js adds its bonus straight to `d.score`, which is what the HUD shows, and this
@@ -11437,8 +11492,33 @@ void main(){
        leopard Sipho calls in -- the single biggest bonus in the game -- and the points were on
        screen all drive and gone from the final card. Every bonus that reaches `d.score` has to
        be named here too, radio included. */
-    const total = idPts + detPts + ethPts + steady + clean + photo.pts + scenePts + earPts + vet.pts + road.pts
-      + (bush ? bush.pts : 0) + (guideS ? guideS.pts : 0) + (radioS ? radioS.pts : 0) - penTotal;
+    /* THE SAME BUG AGAIN, SEVEN TIMES OVER. The note above was written for the leopard and
+       then for the radio, and the list still did not hold: sign on the ground, the people in
+       the back, the camera traps, lunch at the lodge, the boat, the drone and the helicopter
+       all add to `d.score` -- the figure on the HUD all drive -- and not one of them was named
+       here. Measured on a synthetic drive: 12,700 points live, 0 on the card. Four of them --
+       the lodge, the boat, the drone and the helicopter -- even had their own ledger ROWS, so
+       the column of figures did not add up to the total printed under it, and nobody had ever
+       summed it. Naming them is the fix; `unnamed` below is why it cannot
+       happen a fourth time. */
+    const otherPts = (d.trackPts || 0) + (d.guestPts || 0) + (d.trapPts || 0) + (d.lodgePts || 0)
+      + (d.boatPts || 0) + (d.dronePts || 0) + (d.heliPts || 0);
+    const named = idPts + detPts + ethPts + steady + clean + photo.pts + scenePts + earPts + vet.pts + road.pts
+      + (bush ? bush.pts : 0) + (guideS ? guideS.pts : 0) + (radioS ? radioS.pts : 0) + otherPts - penTotal;
+    /* EVERY award path writes `d.score` as well as its own counter, and `steady` and `clean`
+       are worked out here and nowhere else, so this is what the card OUGHT to come to. Any
+       difference is a module whose points nobody named.
+       IT IS REPORTED AND NOT ADDED, and the first version of this got that backwards. Folding
+       the difference into the total makes the card always right -- and makes every check that
+       asks "are the radio's points in the total?" pass whether they are or not, because the
+       shortfall walks straight back in through the side door. Three suites went green on a
+       question they had stopped being able to answer: radio, ear and vehicles each remove a
+       term and watch the total fall, which is how the leopard was caught in the first place.
+       A guard that cannot fail is worse than no guard. So the total is the NAMED sum, a
+       forgotten module shows up as a shortfall on the card, and `unnamed` is what a check
+       fails on the same day. */
+    const unnamed = Math.round((d.scored ? d.liveScore : d.score) + steady + clean - named);
+    const total = named;
     const species = {}; for (const e of en) if (e.level === 'species') species[e.id] = (species[e.id] || 0) + 1;
     const ids = Object.keys(species);
     const conduct = stars >= 4.5 ? 'Exemplary' : stars >= 3.5 ? 'Considerate' : stars >= 2.5 ? 'Needs care' : stars >= 1.5 ? 'Careless' : 'Harmful';
@@ -11452,7 +11532,7 @@ void main(){
     const detailTried = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].guess !== null ? 1 : 0), 0) : 0));
     const detailRight = sum((e) => (e.details ? ['sex', 'age', 'beh'].reduce((a, k) => a + (e.details[k].verdict === 'correct' || e.details[k].verdict === 'goodcall' ? 1 : 0), 0) : 0));
     return {
-      reason, total, photo, vet, bush, road, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, vehicles: vehS, weather: wxS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
+      reason, total, unnamed, photo, vet, bush, road, tracks: tracksS, guests: guestsS, camtrap: trapS, land: landS, ending: d.ending || null, drone: LD.drone ? LD.drone.summary(d) : null, boat: LD.boat ? LD.boat.summary(d) : null, lodge: LD.lodge ? LD.lodge.summary(d) : null, guide: guideS, radio: radioS, vehicles: vehS, weather: wxS, scenePts, scenes: d.scenes || [], rank, rankHeld, stars, conduct, idPts, detPts, ethPts, steady, clean, penTotal, pen: d.pen, penCount: d.penCount, incidents: d.incidents, entries: en,
       correct: count((e) => e.level === 'species'), partial: count((e) => e.level === 'genus' || e.level === 'family'), wrong: count((e) => e.level === 'wrong' || e.level === 'none'), timeouts: count((e) => e.level === 'timeout'),
       mammals: ids.filter((i) => LD.speciesById[i].group === 'mammal').length, birds: ids.filter((i) => LD.speciesById[i].group === 'bird').length, reptiles: ids.filter((i) => LD.speciesById[i].group === 'reptile').length, speciesIds: ids,
       detailTried, detailRight, km: st.dist / 1000, avgKmh: st.moving > 1 ? (st.dist / st.moving) * 3.6 : 0, maxKmh: st.maxSpeed, stoppedMin: st.stopped / 60, steadyFrac, minutes: d.elapsed / 60,
@@ -14706,12 +14786,29 @@ void main(){
         + (s.heli.census.dupes ? ', ' + s.heli.census.dupes + ' herd' + (s.heli.census.dupes === 1 ? '' : 's') + ' counted twice' : '') + '</td><td class="' + cls(s.heli.census.pts) + '">' + sgn(s.heli.census.pts) + '</td></tr>' : '')
       + (s.scenes && s.scenes.length ? '<tr><td>Wildlife action witnessed: ' + s.scenes.filter((q) => q.watched).length + ' of ' + s.scenes.length + '</td><td class="' + cls(s.scenePts) + '">' + sgn(s.scenePts) + '</td></tr>' : '')
       + (s.photo && s.photo.taken ? '<tr><td>Photography: ' + s.photo.counted + ' scoring photo' + (s.photo.counted === 1 ? '' : 's') + ' of ' + s.photo.taken + ' taken, average ' + s.photo.avg + '/100</td><td class="' + cls(s.photo.pts) + '">' + sgn(s.photo.pts) + '</td></tr>' : '')
+      + (s.tracks && s.tracks.pts ? '<tr><td>Sign on the ground: ' + [s.tracks.found ? s.tracks.found + ' print' + (s.tracks.found === 1 ? '' : 's') : '', s.tracks.crossFound ? s.tracks.crossFound + ' crossing' + (s.tracks.crossFound === 1 ? '' : 's') : '', s.tracks.dungFound ? s.tracks.dungFound + ' pile' + (s.tracks.dungFound === 1 ? '' : 's') + ' of dung' : ''].filter(Boolean).join(', ') + '</td><td class="' + cls(s.tracks.pts) + '">' + sgn(s.tracks.pts) + '</td></tr>' : '')
+      + (s.guests && s.guests.pts ? '<tr><td>The people in the back: ' + [s.guests.got ? s.guests.got + ' of ' + s.guests.wants + ' got what they came for' : '', s.guests.all ? 'all of them' : '', s.guests.stop ? 'you stopped at ' + esc(s.guests.stop) : ''].filter(Boolean).join('; ') + '</td><td class="' + cls(s.guests.pts) + '">' + sgn(s.guests.pts) + '</td></tr>' : '')
+      + (s.camtrap && s.camtrap.pts ? '<tr><td>Camera traps: ' + s.camtrap.species + ' species on ' + s.camtrap.out + ' camera' + (s.camtrap.out === 1 ? '' : 's') + '</td><td class="' + cls(s.camtrap.pts) + '">' + sgn(s.camtrap.pts) + '</td></tr>' : '')
       + '<tr><td>Patient pace: 10% of sighting points × ' + Math.round(s.steadyFrac * 100) + '% of driving at or under 30 km/h</td><td class="' + cls(s.steady) + '">' + sgn(s.steady) + '</td></tr>'
       + '<tr><td>Conduct: 3% of sighting points for each of ' + s.stars + ' conduct star' + (s.stars === 1 ? '' : 's') + '</td><td class="' + cls(s.clean) + '">' + sgn(s.clean) + '</td></tr>'
       + pen.filter((p) => s.pen[p[0]] > 0).map((p) => '<tr><td>' + p[1] + ' (' + s.penCount[p[0]] + ')</td><td class="neg">' + sgn(-s.pen[p[0]]) + '</td></tr>').join('')
       + '<tr class="sum"><td>Total</td><td>' + s.total + '</td></tr></tbody></table>' + (typeof s.best === 'number' ? '<p class="fine">Best ' + esc(GM.DIFFS[c.difficulty].name.toLowerCase()) + ' ' + esc(GM.MODES[c.mode].name.toLowerCase()) + ' score on this device: ' + s.best + '.</p>' : '') + '</section>';
     html += '<section><h3 class="lab">Conduct</h3>' + (s.incidents.length ? '<ul class="marks">' + s.incidents.slice(0, 9).map((i) => '<li>' + GM.clock(i.hour) + ' · ' + esc(i.text) + '</li>').join('') + (s.incidents.length > 9 ? '<li>and ' + (s.incidents.length - 9) + ' more</li>' : '') + '</ul>' : '<p>Nothing to report. Slow, on the road and at a respectful distance: exactly how a drive should be.</p>')
       + '<p class="fine" style="margin-top:.5rem">' + (s.pen.disturbance || s.pen.crowding ? 'Tip: when animals lift their heads and stare, stop where you are. Switch off, and they usually settle within a few seconds.' : s.pen.speeding || s.pen.reckless ? 'Tip: 20 to 25 km/h is the best spotting speed. You see more and nothing has to run.' : s.pen.offroad ? 'Tip: steering help in the settings keeps the vehicle on the road for you.' : 'Tip: wait quietly at water. Animals come down to drink while you sit still.') + '</p></section></div>';
+    /* WHAT THE DRIVE ACTUALLY REPORTS. The score sheet is a column of numbers; these two say
+       what happened. Side by side in their own row, and each module writes its own, so a module
+       that is removed takes its section with it. */
+    {
+      const parts = [
+        LD.tracks && LD.tracks.summaryHtml ? LD.tracks.summaryHtml(s) : '',
+        LD.guests && LD.guests.summaryHtml ? LD.guests.summaryHtml(s) : '',
+        LD.land && LD.land.summaryHtml ? LD.land.summaryHtml(s) : '',
+      ].filter(Boolean);
+      // a lone section in a two-column grid sits in the left half with dead space beside it
+      for (let i = 0; i < parts.length; i += 2) {
+        html += parts[i + 1] ? '<div class="cols">' + parts[i] + parts[i + 1] + '</div>' : parts[i];
+      }
+    }
     if (s.entries.length) {
       const res = { species: 'Correct', genus: 'Right genus', family: 'Right family', wrong: 'Missed', none: 'Passed', timeout: 'Out of time' };
       html += '<section><h3 class="lab">Sightings</h3><div style="overflow-x:auto"><table class="ledger wide"><thead><tr><th>No.</th><th>Time</th><th>Species</th><th>Your answer</th><th>Result</th><th>Points</th></tr></thead><tbody>'
@@ -19263,6 +19360,32 @@ void main(){
     return { found: TR.found, followed: TR.followed, pts: d.trackPts || 0,
       crossFound: TR.crossFound, crossRead: TR.crossRead, crossTracked: TR.crossTracked,
       dungFound: TR.dungFound, dungRead: TR.dungRead, dungTracked: TR.dungTracked };
+  };
+
+  /* ---------- what the drive reports ----------
+     FIVE PHASES OF THIS WENT INTO THE GAME AND NONE OF IT WAS EVER SHOWN TO THE PLAYER. Prints,
+     the trail a herd leaves, grass pressed down, a road crossing, dung: all of it scored, none of
+     it on the card at the end. The score sheet got a row, which is a number; this is the part a
+     guide would actually tell you, in the order you met it. */
+  TR.summaryHtml = function (s) {
+    const t = s && s.tracks;
+    if (!t || !(t.found || t.crossFound || t.dungFound)) return '';
+    const n = (k, one, many) => k + ' ' + (k === 1 ? one : many);
+    const bits = [];
+    if (t.found) bits.push('<li>' + n(t.found, 'set of prints', 'sets of prints') + ' read on the ground'
+      + (t.followed ? ', and ' + (t.followed === t.found ? 'every one of them' : t.followed === 1 ? 'one of them' : t.followed + ' of them') + ' followed to the animal that left it' : '') + '.</li>');
+    if (t.crossFound) bits.push('<li>' + n(t.crossFound, 'place', 'places') + ' where something had crossed the road'
+      + (t.crossRead ? ', ' + (t.crossRead === 1 ? 'one' : t.crossRead) + ' of them worked out' : '')
+      + (t.crossTracked ? ', ' + (t.crossTracked === 1 ? 'and one led you to it' : 'and ' + t.crossTracked + ' led you to the animal') : '') + '.</li>');
+    if (t.dungFound) bits.push('<li>' + n(t.dungFound, 'pile of dung', 'piles of dung') + ' found'
+      + (t.dungRead ? ', ' + (t.dungRead === 1 ? 'one' : t.dungRead) + ' identified' : '')
+      + (t.dungTracked ? ', ' + (t.dungTracked === 1 ? 'and one of those animals turned up' : 'and ' + t.dungTracked + ' of those animals turned up') : '') + '.</li>');
+    return '<section><h3 class="lab">Sign on the ground</h3><ul class="marks">' + bits.join('') + '</ul>'
+      + '<p class="fine" style="margin-top:.5rem">'
+      + (t.followed || t.crossTracked || t.dungTracked
+        ? 'Sign is how a guide finds an animal nobody has seen yet. You used it.'
+        : 'Reading sign is only half of it: the other half is driving on and finding the animal that left it.')
+      + '</p></section>';
   };
 })();
 /* ==== src/90-danger.js — cover, the charge, and the bush scenarios that teach you to read it ====
@@ -26024,6 +26147,268 @@ void main(){
 
   CIN.load();
 })();
+/* ==== src/96-land.js — what the reserve remembers between drives ====
+   Everything the game has kept until now is about the PLAYER: a lifetime species list, best
+   scores, a gallery, trophies. The land itself was new every morning. Drive the same reserve
+   twenty times and the twentieth drive knows nothing about the nineteen before it, which is
+   the one way in which this does not behave like a place.
+
+   Three memories, and no more than three, because a reserve that remembers everything is a
+   save file rather than a place:
+
+   1. SHY GROUND. Push a species about somewhere and it keeps further off the road THERE, for a
+      few drives, and then forgives you. This is real: game described as "shy" is usually game
+      that has been harassed, and it is local -- the same impala are relaxed on the next road
+      over. The multiplier rides on `roadRoom()` in 50-wild.js, which is where the game already
+      decides how much room a species keeps between itself and a vehicle.
+   2. KNOWN GROUND. Which roads you have actually driven, counted across every drive. A guide
+      who has never been down the eastern boundary does not know what is on it, and the game
+      had no way of saying so.
+   3. A PLACE THAT HAS BEEN GOOD TO YOU. Where your sightings have actually come from. Not a
+      hint and not a marker: the one thing a real guide carries around that no map has on it.
+
+   THE RESERVE DOES NOT GRADE ON A CURVE. The game forgives a first offence -- the first time
+   something bolts from a vehicle that was inside the limit you get a warning and no penalty.
+   The land remembers it anyway, because the animal was still put to flight. A memory that only
+   recorded what we charged for would be a record of our scoring, not of what happened.
+
+   Per RESERVE, because the memory of a place belongs to the place. Switch reserves and the
+   other one's ledger is untouched, waiting.
+*/
+(function () {
+  const LD = window.LD, U = LD.U;
+  const LA = LD.land = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  LA.KEY = 'land';
+  LA.CELL = 250;            // metres a side: a "place" is about as far as you can see across
+  LA.MARK = 0.30;           // what one disturbance adds to a species' shyness there
+  LA.CEIL = 1.75;           // the most room a species will ever keep, as a multiple of normal
+  LA.FORGIVE = 0.22;        // shed per drive: about four quiet drives to forget one bad one
+  LA.FLOOR = 0.05;          // below this it is gone rather than carried as noise
+  LA.NEAR = 1;              // cells either side that catch a share of it
+  LA.SPREAD = 0.4;          // ...and how much of it they catch
+  LA.GOOD_MIN = 3;          // sightings in one cell before it is worth calling a good place
+  LA.SAY_AT = 58;           // seconds in: after the guests have been introduced, before anything happens
+
+  /* ---------------- the ledger ---------------- */
+  const DEF = () => ({ shy: {}, roads: {}, good: {}, drives: 0, disturbs: 0 });
+  LA.all = null;
+
+  function load() {
+    if (!LA.all) LA.all = LD.store.get(LA.KEY, {}) || {};
+    return LA.all;
+  }
+  LA.reserveId = function () { return (LD.game && LD.game.cfg && LD.game.cfg.reserve) || 'knobthorn'; };
+  /** the ledger for one reserve, made on demand */
+  /* CACHED ON THE WAY OUT. `shyness()` hangs off `roadRoom()` in 50-wild.js, which runs per
+     group per frame as well as at populate time -- several hundred calls a frame on a full
+     reserve. Rebuilding a defaults object on each of those to fill in missing keys is the kind
+     of thing that does not show up in a check and does show up in the frame time. */
+  LA.of = function (id) {
+    id = id || LA.reserveId();
+    if (LA._cur && LA._curId === id && LA.all) return LA._cur;
+    const all = load();
+    if (!all[id]) all[id] = DEF();
+    const r = all[id], def = DEF();
+    for (const k in def) if (r[k] === undefined) r[k] = def[k];
+    LA._cur = r; LA._curId = id;
+    return r;
+  };
+  LA.save = function () { if (LA.all) LD.store.set(LA.KEY, LA.all); };
+  /** wipe one reserve's memory, or all of it. Used by the tests, and by nothing else. */
+  LA.forget = function (id) {
+    const all = load();
+    if (id) delete all[id]; else LA.all = {};
+    LA._cur = null; LA._curId = null; LA.frozen = null;
+    LA.save();
+  };
+
+  LA.cell = function (x, z) { return Math.round(x / LA.CELL) + ',' + Math.round(z / LA.CELL); };
+  const key = (sp, x, z) => (sp && sp.id ? sp.id : sp) + '@' + LA.cell(x, z);
+
+  /* ---------------- 1. shy ground ---------------- */
+  /** how much room this species keeps here, as a multiple of normal. 1 is a reserve that has
+      never seen you behave badly; LA.CEIL is one that has. */
+  LA.shyness = function (sp, x, z) {
+    /* SERVED FROM THE LEDGER AS IT STOOD WHEN THE ENGINE STARTED. The mirror of the rule that
+       ground does not soften during the drive that spoiled it: nor does it harden. Animals
+       learn to avoid a place between mornings, not in the ten minutes after you drove at them
+       -- and without this the groups that spawn later in a drive are placed against a ledger
+       the player is still writing, which makes the same morning unrepeatable.
+       A `danger` run went red while this was being written and it is NOT the evidence for the
+       rule: three more runs on the same build came back 253, 3 failures, and 259 clean, so that
+       suite is simply flaky at about the rate HANDOFF has always said it is. The rule stands on
+       its own, as the mirror of the one below about forgiving. */
+    const v = (LA.frozen || LA.of().shy)[key(sp, x, z)];
+    return v ? U.clamp(1 + v, 1, LA.CEIL) : 1;
+  };
+
+  /** WHAT THE GROUND WILL KNOW TOMORROW, as against `shyness()`, which is what the animals are
+      acting on this morning. The two are deliberately different during a drive, and keeping them
+      under one name was a mistake the suite caught at once: a check that pushed a herd about and
+      then asked how shy the ground was got 1, because it was reading this morning's frozen copy
+      of a ledger it had just written to. */
+  LA.grudge = function (sp, x, z) {
+    const v = LA.of().shy[key(sp, x, z)];
+    return v ? U.clamp(1 + v, 1, LA.CEIL) : 1;
+  };
+
+  /** something was disturbed. Called with the GROUP, so the place is the animal's and not the
+      vehicle's -- you can push something from a long way off, and it is the animal's ground
+      that becomes shy, not the piece of road you did it from. */
+  LA.onDisturb = function (g, weight) {
+    if (!g || !g.sp) return 0;
+    const r = LA.of(), w = weight === undefined ? 1 : weight;
+    const add = LA.MARK * w;
+    const k = key(g.sp, g.x, g.z);
+    r.shy[k] = Math.min(LA.CEIL - 1, (r.shy[k] || 0) + add);
+    /* IT DOES NOT STOP AT THE CELL EDGE. A herd pushed at the boundary of one 250 m square does
+       not calmly resume twenty metres away, and without this the memory would be a grid the
+       player could feel. The neighbours take a share. */
+    const cx = Math.round(g.x / LA.CELL), cz = Math.round(g.z / LA.CELL);
+    for (let i = -LA.NEAR; i <= LA.NEAR; i++) for (let j = -LA.NEAR; j <= LA.NEAR; j++) {
+      if (!i && !j) continue;
+      const nk = (g.sp.id || g.sp) + '@' + (cx + i) + ',' + (cz + j);
+      r.shy[nk] = Math.min(LA.CEIL - 1, (r.shy[nk] || 0) + add * LA.SPREAD);
+    }
+    r.disturbs++;
+    LA.dirty = true;
+    return r.shy[k];
+  };
+
+  /* ---------------- 2. known ground ---------------- */
+  LA.onRoad = function (name) {
+    if (!name) return;
+    const r = LA.of();
+    if (!r.roads[name]) { r.roads[name] = 0; LA.freshRoad = name; }
+    r.roads[name]++;
+    LA.dirty = true;
+  };
+  LA.knownRoads = function () { return Object.keys(LA.of().roads).length; };
+
+  /* ---------------- 3. a place that has been good to you ---------------- */
+  LA.onLogged = function (e, x, z) {
+    if (!e || e.level !== 'species') return;
+    const r = LA.of(), c = LA.cell(x, z);
+    r.good[c] = (r.good[c] || 0) + 1;
+    LA.dirty = true;
+  };
+  /** the cell your sightings have actually come from, and what is near it */
+  LA.bestPlace = function () {
+    const r = LA.of();
+    let best = null, n = 0;
+    for (const c in r.good) if (r.good[c] > n) { n = r.good[c]; best = c; }
+    if (!best || n < LA.GOOD_MIN) return null;
+    const p = best.split(',');
+    const x = +p[0] * LA.CELL, z = +p[1] * LA.CELL;
+    return { x, z, n, where: LA.placeName(x, z) };
+  };
+  /** the nearest thing on the map worth naming. The same places the guests' stop uses, because
+      a reserve should not have two vocabularies for the same ground -- and a compass bearing
+      when there is genuinely nothing named out there, which on a big map there often is not. */
+  LA.placeName = function (x, z) {
+    const W = LD.world;
+    if (!W || !W.MAP) return 'the reserve';
+    let best = null, bd = 700;
+    for (const wp of (W.MAP.waterholes || [])) {
+      const q = Math.hypot(wp.x - x, wp.z - z);
+      if (q < bd) { bd = q; best = wp.name || 'the water'; }
+    }
+    const kp = W.MAP.koppie;
+    if (kp && !best) { const q = Math.hypot(kp.x - x, kp.z - z); if (q < kp.r + 500) best = 'the koppie'; }
+    if (!best && W.habAt && W.HAB && W.habAt(x, z) === W.HAB.RIVER) best = 'the river';
+    if (best) return best;
+    const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+    const h = U.headingTo(x, z);                    // from the middle of the map, which is where camp is
+    return 'the ' + dirs[(Math.round(h / (U.TAU / 8)) % 8 + 8) % 8] + ' of the reserve';
+  };
+
+  /* ---------------- a drive begins, and a drive ends ---------------- */
+  LA.startDrive = function () {
+    LA.freshRoad = null; LA.dirty = false; LA.said = 0;
+    const r = LA.of();
+    LA.frozen = Object.assign({}, r.shy);          // what the animals know this morning
+    LA.atStart = { shy: Object.keys(r.shy).length, roads: Object.keys(r.roads).length, drives: r.drives, disturbs: r.disturbs };
+  };
+
+  /** THE FORGIVING HAPPENS AT THE END OF A DRIVE, NOT THE START. A drive that goes badly must
+      show its consequence on the NEXT one; decaying on the way in would let a player push
+      animals about and meet the softened version of it the very same morning. */
+  LA.endDrive = function () {
+    const r = LA.of();
+    r.drives++;
+    for (const k in r.shy) {
+      const v = r.shy[k] - LA.FORGIVE;
+      if (v <= LA.FLOOR) delete r.shy[k]; else r.shy[k] = v;
+    }
+    LA.save();
+  };
+
+  /* ---------------- what it has to say ---------------- */
+  /** ONE line, once, and late enough not to crowd the guests' briefing off a phone screen --
+      which is exactly how the welcome line put the guided-tour card off the bottom of a 375 px
+      display last week. A toast is a toast whichever module sends it. */
+  LA.update = function () {
+    const d = LD.game && LD.game.drive;
+    if (!d || LA.said || d.elapsed < LA.SAY_AT) return;
+    if (LD.arrival && LD.arrival.on) return;
+    LA.said = 1;
+    const l = LA.lines();
+    if (l.length && LD.guide) LD.guide.say(l[0], 13);
+  };
+
+
+  /** the one or two lines worth hearing before the engine starts. Shy ground first: it is the
+      only one that is about something the player did. */
+  LA.lines = function () {
+    const r = LA.of(), out = [];
+    if (!r.drives) return out;
+    // the frozen view, because the line describes what the animals are doing this morning
+    const shy = LA.frozen || r.shy;
+    let worst = null, wv = 0;
+    for (const k in shy) if (shy[k] > wv) { wv = shy[k]; worst = k; }
+    if (worst && wv >= LA.MARK) {
+      const p = worst.split('@'), sp = LD.speciesById[p[0]], c = p[1].split(',');
+      if (sp) out.push('The ' + sp.name.toLowerCase() + ' round ' + LA.placeName(+c[0] * LA.CELL, +c[1] * LA.CELL)
+        + ' have been pushed about and they are keeping their distance. Give them room and they will settle in a drive or two.');
+    }
+    const g = LA.bestPlace();
+    if (g) out.push(LA.cap(g.where) + ' has been good to you: ' + g.n + ' of your sightings have come from there.');
+    return out;
+  };
+  LA.cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+
+  /** the block on the end-of-drive card: what this morning changed about the place */
+  LA.summaryHtml = function (s) {
+    const l = s && s.land;
+    if (!l) return '';
+    const bits = [];
+    if (l.newRoads) bits.push('<li>' + l.newRoads + ' road' + (l.newRoads === 1 ? '' : 's') + ' new to you this morning. You have now driven ' + l.roads + ' of the roads here.</li>');
+    if (l.disturbs) bits.push('<li>' + l.disturbs + ' group' + (l.disturbs === 1 ? '' : 's') + ' pushed about. That ground will be shy for a drive or two, whether or not it cost you points.</li>');
+    if (l.shy) bits.push('<li>' + l.shy + ' patch' + (l.shy === 1 ? '' : 'es') + ' of ground ' + (l.shy === 1 ? 'is' : 'are') + ' shy of you as you drive out.</li>');
+    if (l.best) bits.push('<li>' + esc(LA.cap(l.best.where)) + ' has given you ' + l.best.n + ' sightings now &mdash; more than anywhere else here.</li>');
+    if (!bits.length) return '';
+    return '<section><h3 class="lab">The reserve</h3><ul class="marks">' + bits.join('') + '</ul>'
+      + '<p class="fine" style="margin-top:.5rem">Drive ' + l.drives + ' here. The place keeps its own account of you.</p></section>';
+  };
+
+  LA.summary = function () {
+    const r = LA.of(), st = LA.atStart || { roads: 0, disturbs: 0 };
+    /* `r.drives` is incremented at the END of the drive, and the card is worked out before
+       that, so this one has to be counted in by hand or the section would say "Drive 1 here"
+       on your second morning. */
+    return { drives: r.drives + 1, roads: Object.keys(r.roads).length,
+      newRoads: Math.max(0, Object.keys(r.roads).length - st.roads),
+      disturbs: Math.max(0, r.disturbs - st.disturbs),
+      /* COUNTED AT A FULL MARK, not at every key in the ledger. One group pushed about writes
+         its own cell AND a share into the eight around it, so a card that counted keys read
+         "2 groups pushed about" above "9 patches holding a grudge" -- the same two events,
+         reported twice, the second time as the spread that exists so there is no grid edge to
+         feel. The neighbours' share is machinery, not a place. */
+      shy: Object.keys(r.shy).filter((k) => r.shy[k] >= LA.MARK).length, best: LA.bestPlace() };
+  };
+})();
 /* ==== src/96-record.js — the lifetime record: what this player has built up across every drive ====
 
    Every drive started from zero. The game had nineteen experience modules and twelve bush
@@ -28619,6 +29004,7 @@ void main(){
 (function () {
   const LD = window.LD, U = LD.U, W = LD.world, V = LD.veh, GM = LD.game;
   const GU = LD.guests = {};
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   GU.MIN = 3; GU.MAX = 5;   // the last seat always wants nothing, so three is two real wants
   GU.WANT_PTS = 120;          // for delivering the one thing somebody came for
@@ -28870,8 +29256,37 @@ void main(){
   GU.summary = function (d) {
     if (!GU.party.length) return null;
     return { n: GU.party.length, wants: GU.party.filter((g) => g.want).length,
-      got: GU.delivered, all: GU.allDone, att: +GU.att.toFixed(2),
+      /* DERIVED FROM THE PARTY, NOT FROM THE COUNTER. `GU.delivered` and each guest's own
+         `got` flag are written in the same breath by `onLogged`, so they agree -- but the
+         headline on the card is built from one and the list of who went without is built from
+         the other, and two sources that only happen to agree will one day not. A render that
+         said "1 of 4 got what they came for" above a list of four people who did not is what
+         this prevents. */
+      got: GU.party.filter((g) => g.want && g.got).length, all: GU.allDone, att: +GU.att.toFixed(2),
       stop: GU.stopDone || null, pts: (d && d.guestPts) || GU.pts };
+  };
+
+  /* ---------- what the drive reports ----------
+     The job, scored as the job. This sits next to the sign section and says the one thing the
+     score sheet's single row cannot: WHO wanted what, and whether they got it. */
+  GU.summaryHtml = function (s) {
+    const g = s && s.guests;
+    if (!g || !g.n) return '';
+    const outstanding = GU.wanting ? GU.wanting() : [];
+    const att = g.att >= 0.75 ? 'with you the whole way' : g.att >= 0.45 ? 'still interested at the gate' : 'quiet by the end';
+    let html = '<section><h3 class="lab">The people in the back</h3>';
+    html += '<p><strong>' + (g.wants === 0 ? 'Nobody was hoping for anything in particular.'
+      : g.all ? 'Everyone who was hoping for something saw it.'
+        : g.got ? g.got + ' of ' + g.wants + ' got what they came for.'
+          : 'Nobody got what they came for.') + '</strong> '
+      + g.n + ' in the vehicle, ' + att + '.</p>';
+    if (outstanding.length) html += '<ul class="marks">' + outstanding.map((q) =>
+      '<li>' + esc(q.who.charAt(0).toUpperCase() + q.who.slice(1)) + ' never saw a <button type="button" class="linkbtn" data-sp="' + q.want.id + '">' + esc(q.want.name.toLowerCase()) + '</button>.</li>').join('') + '</ul>';
+    html += '<p class="fine" style="margin-top:.5rem">'
+      + (g.stop ? 'You stopped at ' + esc(g.stop) + ' and stayed stopped. That is the part they tell people about.'
+        : 'A drive is not only animals. Stop somewhere worth stopping, at either end of the day, and switch off.')
+      + '</p></section>';
+    return html;
   };
 })();
 /**
