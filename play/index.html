@@ -18217,7 +18217,7 @@ void main(){
   }
   SND.suspend = function () { try { if (ctx && ctx.state === 'running') { ctx.suspend(); SND.on = false; } } catch (e) { } };
 })();
-/* ==== src/89-tracks.js — spoor: finding tracks on foot and following them to the animal ====
+/* ==== src/89-tracks.js — spoor: tracks, the paths a herd leaves, and dung ====
    Tracking is the oldest skill in this business and the one a field guide is actually judged on.
    It is also the answer to a problem the game has had all along: everything worth seeing is
    something you can already see. Spoor is information about an animal that is NOT in front of
@@ -18299,6 +18299,8 @@ void main(){
     TR.found = 0; TR.followed = 0; TR.pts = 0; TR.onTrail = null; TR.seedT = 0;
     TR.cross = []; TR.crossGeom = null; TR.crossDirty = false; TR.crossT = 0;
     TR.onCross = null; TR.crossFound = 0; TR.crossRead = 0; TR.crossTracked = 0; TR.rainHour = null;
+    TR.dung = []; TR.dungGeom = null; TR.dungDirty = false; TR.dungT = 0; TR.onDung = null;
+    TR.dungFound = 0; TR.dungRead = 0; TR.dungTracked = 0;
   };
   TR.reset();
 
@@ -18466,10 +18468,12 @@ void main(){
     if (d.weather === 'rain' && TR.rainHour === null) {
       TR.rainHour = d.hour;
       if (TR.cross.length) { TR.cross = []; TR.crossDirty = true; TR.onCross = null; }
+      if (TR.dung.length) { TR.dung = []; TR.dungDirty = true; TR.onDung = null; }
     }
     const afoot = !!(AR && AR.on && AR.mode === 'roam');
-    if (!afoot) { TR.onTrail = null; updateCross(dt, d); return; }
+    if (!afoot) { TR.onTrail = null; updateCross(dt, d); updateDung(dt, d, false); return; }
     TR.onCross = null;
+    updateDung(dt, d, true);
     TR.seedT -= dt;
     if (TR.seedT <= 0) { TR.seedT = 3; TR.ensure(AR.x, AR.z); }
     // The fresh end keeps up with its animal, because the animal is still walking. The first
@@ -18573,6 +18577,13 @@ void main(){
       if (LD.guide) LD.guide.say('And there it is. You read that off the road and drove straight to it — that is tracking, and it is worth more than seeing it by luck. +' + TR.CROSS_BONUS + '.', 11);
       LD.ui.announce('Tracked it from the road');
     }
+    for (const p of TR.dung) {
+      if (p.g !== g || !p.read || p.tracked) continue;
+      p.tracked = true; TR.dungTracked++;
+      if (d) { d.score += TR.DUNG_BONUS; TR.pts += TR.DUNG_BONUS; d.trackPts = (d.trackPts || 0) + TR.DUNG_BONUS; }
+      if (LD.guide) LD.guide.say('And that is whose dung that was. You named it off the ground before you ever saw it — that is the job. +' + TR.DUNG_BONUS + '.', 11);
+      if (LD.ui) LD.ui.announce('Named it off the sign');
+    }
   };
 
   const article = (n) => (/^[aeiou]/i.test(n) ? 'An' : 'A');
@@ -18611,6 +18622,11 @@ void main(){
   TR.canRead = () => !!TR.onTrail;
   /** returns true when it took the keypress */
   TR.read = function () {
+    /* DUNG FIRST. On foot you can be standing on a trail and within arm's reach of a pile
+       at the same time, and there is one button. The pile wins: trails are laid three at a
+       time wherever you walk, a pile is the scarcer find, and the trail is still under your
+       feet a step later. */
+    if (TR.onDung) return readDung();
     if (TR.onCross) return readCross();
     const on = TR.onTrail;
     if (!on) return false;
@@ -18648,6 +18664,12 @@ void main(){
   TR.promptHtml = function () {
     const AR = LD.arrival;
     const key0 = !(LD.settings.coarse && IN.lastDevice !== 'keys') ? ' <span class="q">' + esc(IN.label('special')) + '</span>' : '';
+    if (TR.onDung) {
+      const p = TR.onDung;
+      const named = GM.cfg.difficulty === 'beginner' || p.g.logged || p.read;
+      const who = named ? esc(p.sp.name) + ' dung' : esc((DUNG[p.kind] || DUNG.pellets).name);
+      return '<button type="button" class="board" data-trk="read">' + who + (p.read ? '' : ' · read it') + key0 + '</button>';
+    }
     if (TR.onCross) {
       const c = TR.onCross;
       const who = (GM.cfg.difficulty === 'beginner' || c.g.logged || c.read) ? esc(c.sp.name) + ' crossed here' : 'Tracks across the road';
@@ -18915,6 +18937,7 @@ void main(){
     if (!GM.drive) return;
     const afoot = !!(AR && AR.on && AR.mode === 'roam');
     if (afoot) {
+      drawDung();
       if (!TR.trails.length) return;
       TR.buildT = (TR.buildT || 0) - 0.016;
       if ((TR.dirty && TR.buildT <= 0) || !TR.geom) { build(); TR.buildT = 0.5; }
@@ -18922,15 +18945,313 @@ void main(){
       return;
     }
     if (AR && AR.on) return;                               // walking up to a sighting, not driving
+    drawDung();
     if (!TR.cross.length) return;
     if (TR.crossDirty || !TR.crossGeom) buildCross();
     if (TR.crossGeom) G.mesh(TR.crossGeom, null, { normal: 2, offset: 1.2, wrap: 0.6 });
   };
 
+  /* ---------- dung: the sign that is there when the tracks are not ----------
+     A print needs ground that will take one. Two of the twenty-nine roads here are tar and the
+     rest bake hard by midday, and on all of it the one thing an animal leaves that you can see
+     from a moving vehicle is dung. It is also the only sign in this game that identifies the
+     animal by what it EATS rather than by the shape of its foot, which is a second reading skill
+     and a genuinely different one: a print tells you who and which way, a pile tells you who,
+     how long ago, and -- from a midden -- that it will be back.
+
+     Like a crossing, a pile belongs to a real group that is really out there, so reading one and
+     then finding the animal is tracking rather than a treasure hunt. Unlike a crossing it gives
+     no bearing, because dung does not point anywhere. What it gives instead is a RANGE: fresh
+     dung means the animal is close, and that is the whole reason a tracker stops for it. */
+  TR.DUNG_WANT = 3;             // live piles near the player at any time
+  TR.DUNG_AHEAD = [40, 220];    // how far up the road one is laid
+  TR.DUNG_NEAR = 4;             // on foot: close enough to crouch over it
+  TR.DUNG_READ = 11;            // from the vehicle: close enough to get a look at it
+  TR.DUNG_SLOW = 30;            // km/h: faster and you are past it
+  TR.DUNG_PTS = 18;
+  TR.DUNG_BONUS = 70;           // for finding the animal whose dung you read
+  /* DRAWN BIGGER THAN LIFE, and this is the second place in the file that admits to it. An
+     impala pellet is about a centimetre; at a standing eye height a centimetre is nothing, and
+     a scatter of them would be sign the game claims you found and the screen does not contain.
+     Everything here is laid out at its real size and then multiplied by this. See
+     `TR.dungSee` for the other half of the honesty: a pile is only ever NOTICED from as far
+     off as a pile that size can actually be seen. */
+  TR.DUNG_SHOW = 1.8;
+
+  /* What a species leaves. The real identification key, which is about the gut and the diet and
+     not about the feet: a hindgut fermenter passes coarse half-chewed grass, a ruminant passes
+     neat pellets, a meat eater passes hair and bone, and a territorial rhino does not leave a
+     pile at all -- it builds and kicks about the same heap for years. */
+  TR.dungOf = function (sp) {
+    if (!sp || !sp.eco) return null;
+    if (sp.group === 'bird' || sp.group === 'reptile') return null;
+    if (sp.eco.aquatic && sp.id !== 'hippo') return null;
+    const sh = (sp.model && sp.model.base && sp.model.base.sh) || 0;
+    if (sh < 0.3) return null;                       // too little of it to find on open ground
+    if (sp.id === 'whiterhino' || sp.id === 'blackrhino') return 'midden';
+    if (sp.id === 'hippo') return 'sprayed';
+    if (sp.id === 'buffalo') return 'pat';
+    if (sp.order === 'Proboscidea') return 'boluses';
+    if (sp.order === 'Carnivora') return 'scat';
+    if (sp.order === 'Primates') return 'loose';
+    if (sp.order === 'Perissodactyla') return 'bolus';
+    return 'pellets';
+  };
+
+  /* `see` is how far off a pile of this kind can be spotted, in metres, before it is scaled by
+     the animal's bulk. It is not a difficulty knob: it is the check that stops the game
+     announcing sign that is not on the screen. */
+  const DUNG = {
+    pellets: { name: 'Pellets', see: 6, r: 0.018, n: 16, spread: 0.40, hgt: 0.78,
+      look: 'A loose scatter of small dark pellets, each one blunt at one end and dimpled at the other',
+      tell: 'Strung out in a line rather than dropped in a heap, so it was walking while it went.' },
+    pat: { name: 'A pat', see: 11, r: 0.17, n: 3, spread: 0.20, hgt: 0.18,
+      look: 'One soft flattened pat, dark in the middle and crusting at the rim',
+      tell: 'Nothing else out here drops a pat that size. And where there is one of them there are forty.' },
+    bolus: { name: 'Droppings', see: 9, r: 0.055, n: 7, spread: 0.30, hgt: 0.72,
+      look: 'Rounded balls of coarse, badly chewed grass, falling open where they have dried',
+      tell: 'Chewed once and pushed straight through \u2014 a hindgut, not a ruminant\u2019s four stomachs. That is why it eats all day.' },
+    boluses: { name: 'A pile', see: 15, r: 0.095, n: 5, spread: 0.42, hgt: 0.62,
+      look: 'Four or five masses the size of a fist and a half, with whole twigs and strips of bark still in them',
+      tell: 'Barely anything in it is digested, which is why everything from dung beetles to baboons turns a pile like this over.' },
+    midden: { name: 'A midden', see: 20, r: 0.07, n: 24, spread: 1.4, hgt: 0.5,
+      look: 'A broad trodden heap, scraped and kicked outwards with the back feet and added to over and over',
+      tell: 'This is a boundary, not a toilet. He walks his line and comes back to it \u2014 so remember where it is and you know where he will be.' },
+    scat: { name: 'Scat', see: 6, r: 0.034, n: 3, spread: 0.16, hgt: 0.62,
+      look: 'Twisted, tapered at one end, and gone chalk-white where it has dried',
+      tell: 'Break it open and it is hair and chips of bone. Only a meat eater leaves that, and it left it walking down the middle of the road.' },
+    loose: { name: 'Droppings', see: 8, r: 0.026, n: 8, spread: 0.32, hgt: 0.6,
+      look: 'Loose dark droppings, full of seeds and whole fig pips',
+      tell: 'Fruit, and plenty of it. Something with hands has been up in the figs.' },
+    sprayed: { name: 'Sprayed dung', see: 14, r: 0.035, n: 20, spread: 1.9, hgt: 0.5,
+      look: 'Flung in a fan across the grass and the low bushes, some of it knee height',
+      tell: 'It backed up, put its tail in it and spun it about. That is a path being marked, and the path goes to water.' },
+  };
+
+  /** how far off a pile of this size can actually be seen */
+  TR.dungSee = function (p) {
+    const k = DUNG[p.kind] || DUNG.pellets;
+    return U.clamp(k.see * U.clamp((p.sh || 0.9) / 1.2, 0.8, 1.35), 4, 30);
+  };
+  const dungHours = (p) => Math.max(0, (GM.drive ? GM.drive.hour : p.hour) - p.hour);
+
+  /** a pile, belonging to a real animal that is really out there */
+  function layDung(px, pz, afoot, heading) {
+    const WL = LD.wild, P = LD.P, d = GM.drive;
+    if (!WL || !d) return null;
+    let x, z, lift;
+    if (afoot) {
+      const a = Math.random() * U.TAU, r = U.lerp(9, 34, Math.random());
+      x = px + Math.cos(a) * r; z = pz + Math.sin(a) * r;
+      lift = roadLift(x, z);
+    } else {
+      const q = W.roadNear(px, pz, 45);
+      if (!q || !q.road || !q.road.pts) return null;
+      /* ON THE TAR AS WELL, and that is the point of it. A crossing is refused on a sealed
+         surface because tar holds no print; dung lies on top of whatever it lands on, so the
+         one road where a tracker finds nothing is the one road where this still works. */
+      const line = q.road.pts, end = line[line.length - 1].s;
+      const fwd = (U.hx(heading) * q.tx + U.hz(heading) * q.tz) >= 0 ? 1 : -1;
+      const s = q.s + fwd * U.lerp(TR.DUNG_AHEAD[0], TR.DUNG_AHEAD[1], Math.random());
+      if (s < 8 || s > end - 8) return null;
+      const at = P.at(line, s), at2 = P.at(line, Math.min(end - 1, s + 2));
+      const dx = at2.x - at.x, dz = at2.z - at.z, L = Math.hypot(dx, dz) || 1;
+      // beside the wheel ruts rather than under them, and never off the edge of the road mesh,
+      // which it would then be floating above
+      const hw = (q.road.hw || 3) * 0.8;
+      const off = (Math.random() < 0.5 ? -1 : 1) * U.lerp(0.3, hw, Math.random());
+      x = at.x + (-dz / L) * off; z = at.z + (dx / L) * off;
+      lift = (q.road.surfaceLift === undefined ? 0.4 : q.road.surfaceLift) + 0.012;
+    }
+    const cands = [];
+    for (const g of WL.groups) {
+      if (g.kind === 'air' || g.kind === 'host' || g.carcass || !TR.dungOf(g.sp)) continue;
+      const dd = Math.hypot(g.x - x, g.z - z);
+      // far enough off that you are not reading the dung of something in plain view
+      if (dd < 70 || dd > 700) continue;
+      cands.push(g);
+    }
+    if (!cands.length) return null;
+    const g = cands[Math.floor(Math.random() * cands.length)];
+    // most sign is a few hours old; now and then you walk up on something that has just gone
+    const age = Math.pow(Math.random(), 2.2) * 5.5;
+    return { g, sp: g.sp, kind: TR.dungOf(g.sp), x, z, lift,
+      sh: (g.sp.model && g.sp.model.base && g.sp.model.base.sh) || 0.9,
+      hour: (d.hour || 0) - age, sinceRain: TR.rainHour !== null,
+      found: false, read: false, tracked: false };
+  }
+
+  function ensureDung(px, pz, afoot, heading) {
+    const before = TR.dung.length;
+    TR.dung = TR.dung.filter((p) => Math.hypot(p.x - px, p.z - pz) < (afoot ? 300 : 700));
+    if (TR.dung.length !== before) TR.dungDirty = true;
+    if (TR.dung.length >= TR.DUNG_WANT) return;
+    const p = layDung(px, pz, afoot, heading);
+    if (!p) return;
+    for (const q of TR.dung) if (Math.hypot(q.x - p.x, q.z - p.z) < 45) return;
+    TR.dung.push(p); TR.dungDirty = true;
+  }
+
+  /** keep piles about, and notice the one you are standing over or crawling past */
+  function updateDung(dt, d, afoot) {
+    const AR = LD.arrival, V = LD.veh;
+    if (!afoot && AR && AR.on) { TR.onDung = null; return; }   // walking up to a sighting
+    const px = afoot ? AR.x : V.x, pz = afoot ? AR.z : V.z;
+    TR.dungT -= dt;
+    if (TR.dungT <= 0) { TR.dungT = 4; ensureDung(px, pz, afoot, afoot ? AR.heading : V.heading); }
+    if (!afoot && Math.abs(V.speed || 0) * 3.6 > TR.DUNG_SLOW) { TR.onDung = null; return; }
+    let on = null, od = 1e9;
+    for (const p of TR.dung) {
+      const q = Math.hypot(p.x - px, p.z - pz);
+      /* A PILE IS ONLY NOTICED FROM AS FAR AS A PILE THAT SIZE CAN BE SEEN. An elephant leaves
+         something you cannot drive past; an impala leaves a dozen things the size of a thumbnail,
+         and a game that announced those from twenty metres would be awarding points for sign
+         that is not on the screen. */
+      if (q > TR.dungSee(p) || q > od) continue;
+      od = q; on = p;
+    }
+    TR.onDung = on && od < (afoot ? TR.DUNG_NEAR : TR.DUNG_READ) ? on : null;
+    if (on && !on.found) {
+      on.found = true; TR.dungFound++;
+      const easy = GM.cfg.difficulty === 'beginner';
+      const k = DUNG[on.kind] || DUNG.pellets;
+      if (LD.guide) {
+        LD.guide.say(easy
+          ? 'Hold on — dung here. ' + article(on.sp.name) + ' ' + on.sp.name.toLowerCase() + ', ' + dungAge(on, d) + '. Get a look at it before we move.'
+          : 'Hold on — there is dung on the ground here. ' + k.name.toLowerCase() + ', and worth a look.', 11);
+      }
+      if (LD.ui) LD.ui.announce('Dung');
+    }
+  }
+
+  /** how old a pile is, said the way you would actually tell */
+  function dungAge(p, d) {
+    const dt = Math.max(0, (d ? d.hour : p.hour) - p.hour);
+    /* RAIN IS THE TRACKER'S CLOCK HERE TOO, but it works the opposite way round from a print.
+       Rain destroys a print, so sign that survives it was made after it. Rain does not destroy
+       dung, it washes it flat -- so a pile still holding its shape after a storm is the most
+       precise age in the game. */
+    if (p.sinceRain) return 'still holding its shape after that rain, so it is since the rain';
+    if (dt < 0.3) return 'wet and shining, with the flies not on it yet';
+    if (dt < 0.9) return 'still damp, and covered in flies';
+    if (dt < 3) return 'crusted on top and soft underneath';
+    return 'grey and dry, falling apart at a touch';
+  }
+  /* THE RANGE, which is what dung is actually for. A print tells you which way; a pile tells you
+     how long since, and how long since is how far. Saying it out loud is the difference between
+     a prop and a piece of information. */
+  function dungNear(p, d) {
+    const dt = Math.max(0, (d ? d.hour : p.hour) - p.hour);
+    if (dt < 0.3) return 'That is minutes, not hours. It is within a few hundred metres of where we are standing.';
+    if (dt < 0.9) return 'Within the hour. It has not left this block.';
+    if (dt < 3) return 'Half a morning. It could be anywhere in a couple of kilometres by now.';
+    return '';
+  }
+
+  function readDung() {
+    const p = TR.onDung, d = GM.drive;
+    if (!p) return false;
+    const first = !p.read;
+    p.read = true;
+    if (first) {
+      TR.dungRead++;
+      if (d) { d.score += TR.DUNG_PTS; TR.pts += TR.DUNG_PTS; d.trackPts = (d.trackPts || 0) + TR.DUNG_PTS; }
+      TR.dungDirty = true;
+    }
+    const k = DUNG[p.kind] || DUNG.pellets;
+    const easy = GM.cfg.difficulty === 'beginner' || p.g.logged;
+    const range = dungNear(p, d);
+    const line = k.look + ', ' + dungAge(p, d) + '. ' + k.tell
+      + (easy ? ' ' + p.sp.name + '.' : ' Work out what it is off the plates before you see it — that is the other half of tracking.')
+      + (range ? ' ' + range : '')
+      + (first ? ' +' + TR.DUNG_PTS + '.' : '');
+    if (LD.guide) LD.guide.say(line, 15); else LD.ui.toast(line, 'info', 15);
+    return true;
+  }
+
+  /* ---------- drawing a pile ---------- */
+  /** one lump: a low dome, and the one thing in this file that is NOT pressed flat into the
+   *  ground. Same fan as `stamp` with the middle lifted, wound the same way up for the same
+   *  reason -- see the note there, which cost a day. Exported so a test can see what is really
+   *  being laid down: the size, the lift and the colour have all been wrong before. */
+  function lump(g, x, z, r, h, col, lift) {
+    const up = lift === undefined ? 0.01 : lift;
+    const y0 = W.heightAt(x, z) + up;
+    const N = 10, RINGS = 2;
+    /* A ROUNDED MASS, NOT A SPIKE. The first version was a single fan from one apex to one
+       ground ring, which is a CONE: five of them at an elephant's size read on screen as a row
+       of little black pyramids, and the eye check caught it where the pixel count was perfectly
+       happy. Two rings on a quarter-circle profile make a dome instead, for eleven more
+       triangles a lump. */
+    const apex = g.vert(x, y0 + h, z, U.mul3(col, 1.18));
+    const ring = [];
+    for (let k = 1; k <= RINGS; k++) {
+      const t = k / RINGS;
+      const rr = r * Math.sin(t * Math.PI / 2), hh = h * Math.cos(t * Math.PI / 2);
+      const c = U.mul3(col, 1 + 0.14 * (1 - t));
+      const first = g.n;
+      for (let i = 0; i <= N; i++) {
+        const th = i / N * U.TAU;
+        const ox = Math.cos(th) * rr, oz = Math.sin(th) * rr * 0.88;
+        const gy = k === RINGS ? W.heightAt(x + ox, z + oz) + up : y0 + hh;
+        g.vert(x + ox, gy, z + oz, c);
+      }
+      ring.push(first);
+    }
+    // wound the same way up as `stamp` -- see the note there, which cost a day
+    for (let i = 0; i < N; i++) g.tri(apex, ring[0] + i + 1, ring[0] + i);
+    for (let k = 0; k < RINGS - 1; k++) {
+      const u = ring[k], l = ring[k + 1];
+      for (let i = 0; i < N; i++) { g.tri(u + i, l + i + 1, l + i); g.tri(u + i, u + i + 1, l + i + 1); }
+    }
+  }
+  TR.lump = lump;
+
+  function buildDung() {
+    const g = new Geo();
+    const gc = [0, 0, 0];
+    for (const p of TR.dung) {
+      const k = DUNG[p.kind] || DUNG.pellets;
+      const scale = U.clamp((p.sh || 0.9) / 1.2, 0.8, 1.35) * TR.DUNG_SHOW;
+      /* THE COLOUR COMES OFF THE SOIL, exactly as a print's does, and for exactly the same
+         reason: an absolute dark brown under this renderer's sky term came out MAUVE on yellow
+         sand. Dung is darker and greyer than the ground it is lying on, never another hue --
+         and it pales towards the ground as it dries, which is the age you can see. */
+      W.groundColor(p.x, p.z, undefined, gc);
+      const f = U.clamp(dungHours(p) / 5, 0, 1);
+      /* NOT BLACK. At 0.26 of the ground these came out as black silhouettes -- a dome's sides
+         face outwards rather than up, so they get almost none of the sky term that lights the
+         sand, and the number that looked right for a flat print is far too dark for a solid. */
+      const dark = TR.GROUND_MATCH * U.lerp(0.44, 0.76, f);
+      const col = [gc[0] * dark, gc[1] * dark * 0.95, gc[2] * dark * 0.86];
+      const spread = k.spread * scale;
+      for (let i = 0; i < k.n; i++) {
+        /* from world position, never Math.random: a pile that rebuilt differently every frame
+           would shimmer, and would make the two-shot pixel measurement meaningless */
+        const h1 = U.vnoise(p.x * 3.1 + i * 11.7, p.z * 3.1 + i * 5.3, 419);
+        const h2 = U.vnoise(p.x * 2.7 + i * 7.1, p.z * 2.7 + i * 13.9, 523);
+        const a = h1 * U.TAU, r = Math.sqrt(h2) * spread;
+        const lx = p.x + Math.cos(a) * r, lz = p.z + Math.sin(a) * r;
+        const rr = k.r * scale * (0.75 + 0.5 * h2);
+        TR.lump(g, lx, lz, rr, rr * k.hgt, col, p.lift);
+      }
+    }
+    if (TR.dungGeom) G.freeGeom(TR.dungGeom);
+    TR.dungGeom = g.n ? G.geom(g.build()) : null;
+    TR.dungDirty = false;
+  }
+
+  function drawDung() {
+    if (!TR.dung.length) return;
+    if (TR.dungDirty || !TR.dungGeom) buildDung();
+    if (TR.dungGeom) G.mesh(TR.dungGeom, null, { normal: 2, offset: 1.2, wrap: 0.6 });
+  }
+
   TR.summary = function (d) {
-    if (!d || !(TR.found || TR.crossFound)) return null;
+    if (!d || !(TR.found || TR.crossFound || TR.dungFound)) return null;
     return { found: TR.found, followed: TR.followed, pts: d.trackPts || 0,
-      crossFound: TR.crossFound, crossRead: TR.crossRead, crossTracked: TR.crossTracked };
+      crossFound: TR.crossFound, crossRead: TR.crossRead, crossTracked: TR.crossTracked,
+      dungFound: TR.dungFound, dungRead: TR.dungRead, dungTracked: TR.dungTracked };
   };
 })();
 /* ==== src/90-danger.js — cover, the charge, and the bush scenarios that teach you to read it ====
