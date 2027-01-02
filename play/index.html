@@ -20520,7 +20520,14 @@ void main(){
       LD.ui.announce('Snare lifted');
     },
     tick(sit, dt) { sit.t += dt; return sit.t > 0.4 ? 'right' : null; },
-    right() {
+    /* THE SPOT GOES TO THE RESERVE, not just to this drive's log. `right` and not `begin`,
+       because `begin` fires when you reach for the wire and this is the line that says you
+       got it -- the two happen to be the same 0.4s apart today, and tying the record to the
+       success path means they stay the same if that ever stops being true. 96-land.js keeps
+       it, and the Warden sandbox reads it to decide where a night's intruders come over the
+       fence: this is the one thing a drive leaves on the other screen. */
+    right(sit) {
+      if (LD.land && LD.land.onWire && sit && sit.s) LD.land.onWire(sit.s.x, sit.s.z);
       return {
         pts: 140,
         title: 'Lifted a snare and logged it',
@@ -26192,7 +26199,7 @@ void main(){
   LA.SAY_AT = 58;           // seconds in: after the guests have been introduced, before anything happens
 
   /* ---------------- the ledger ---------------- */
-  const DEF = () => ({ shy: {}, roads: {}, good: {}, drives: 0, disturbs: 0 });
+  const DEF = () => ({ shy: {}, roads: {}, good: {}, wire: {}, drives: 0, disturbs: 0, wires: 0 });
   LA.all = null;
 
   function load() {
@@ -26324,12 +26331,97 @@ void main(){
     return 'the ' + dirs[(Math.round(h / (U.TAU / 8)) % 8 + 8) % 8] + ' of the reserve';
   };
 
+  /* ---------------- 4. where the wire was ---------------- */
+  /* THIS ONE NEVER FORGIVES, and the other three do, deliberately. Shy ground, known roads and
+     a good place are facts about animals and about you, and animals settle. A snare line is a
+     fact about PEOPLE and about the ground: a stretch of fence nobody watches, a game path
+     running from it to water, somewhere on the far side to leave a vehicle. Pull the wire and
+     the wire comes back, which is why anti-poaching work is a patrol and never a job anybody
+     finishes. A reserve does not forget where it has been cutting snares out of the bush, so
+     this does not either.
+
+     It is also the only one of the four that LEAVES THE DRIVE. The Warden sandbox next door
+     asks where a reserve's sensors should go, and until now it drew its intruders' entry
+     points uniformly along the fence -- quietly assuming every metre of boundary is as likely
+     as every other, which is the one assumption nobody who has walked a fence line believes.
+     What you found on the ground is the evidence against it. See `fencePoint` in 97-warden.js.
+
+     The guide has been promising exactly this for months -- "Mark it on the map and the
+     anti-poaching team will sweep the line" -- over a game in which nothing was marked and no
+     line was ever swept. */
+  /* MEASURED AGAINST THE MAP THAT EXISTS, not the one I had in my head. These were first
+     written as a flat 1200 m, which sounded like a reasonable distance for a game path to run
+     from a fence to water -- and then `fenceHalf()` turned out to be 1330 m on both reserves,
+     so 1200 covered nine tenths of the way to the middle and the "too far inland to mean
+     anything" rule could almost never fire. A snare in the dead centre of Knobthorn still
+     carried weight onto the fence. The fraction is the real rule and the metres are the cap:
+     on a 2.8 km reserve this is ~600 m, the outer half of the way in, and it still behaves if
+     a bigger reserve is ever added. */
+  LA.REACH_FRAC = 0.45;
+  LA.REACH = 1200;     // the ceiling, for a reserve big enough to reach it
+  LA.reach = (b) => Math.min(LA.REACH, b * LA.REACH_FRAC);
+  LA.PMAX = 0.75;      // the most of a night's foot entries the found sign may ever steer
+
+  LA.onWire = function (x, z) {
+    if (!isFinite(x) || !isFinite(z)) return;
+    const r = LA.of(), c = LA.cell(x, z);
+    r.wire[c] = (r.wire[c] || 0) + 1;
+    r.wires = (r.wires || 0) + 1;
+    /* written through immediately rather than at the end of the drive. Lifting wire is rare,
+       and this is the one memory another screen reads, so a drive abandoned half way through
+       should still leave it behind. */
+    LA.save();
+  };
+
+  /** every place you have lifted wire, as cell centres */
+  LA.wirePlaces = function () {
+    const r = LA.of(), out = [];
+    for (const c in r.wire) {
+      const p = c.split(',');
+      out.push({ x: +p[0] * LA.CELL, z: +p[1] * LA.CELL, n: r.wire[c] });
+    }
+    return out;
+  };
+
+  /** WHERE THE PRESSURE IS ON THE FENCE, derived from where the wire was.
+      Each place you have pulled a snare is carried to its nearest point on the boundary and
+      weighted by how many you pulled there, faded out with distance inland: a snare two
+      kilometres in tells you somebody was there and tells you nothing about which side they
+      came over. `b` is the half-width of the fence line, PASSED IN rather than read, so this
+      module never has to agree with the sandbox about where the fence is drawn -- the coupling
+      runs one way, and a change to the sandbox's inset cannot silently move the ledger. */
+  LA.pressure = function (b) {
+    if (!isFinite(b) || b <= 0) return [];
+    const out = [];
+    for (const p of LA.wirePlaces()) {
+      const d = [b - p.x, b + p.x, b - p.z, b + p.z];   // to the east, west, south and north sides
+      let k = 0; for (let i = 1; i < 4; i++) if (d[i] < d[k]) k = i;
+      const inland = Math.max(0, d[k]), reach = LA.reach(b);
+      if (inland > reach) continue;
+      const w = p.n * (1 - inland / reach);
+      if (w <= 0) continue;
+      const q = k === 0 ? { x: b, z: p.z } : k === 1 ? { x: -b, z: p.z }
+        : k === 2 ? { x: p.x, z: b } : { x: p.x, z: -b };
+      out.push({ x: U.clamp(q.x, -b, b), z: U.clamp(q.z, -b, b), w, inland, from: p });
+    }
+    return out;
+  };
+
+  /** a short stable signature of the pressure. Anything that CACHES a night keyed on its seed
+      alone would otherwise go on serving yesterday's intruders after you had pulled more wire,
+      and look perfectly consistent doing it. */
+  LA.pressureKey = function (b) {
+    const p = LA.pressure(b);
+    if (!p.length) return '-';
+    return p.map((q) => Math.round(q.x) + ':' + Math.round(q.z) + ':' + q.w.toFixed(2)).sort().join('|');
+  };
+
   /* ---------------- a drive begins, and a drive ends ---------------- */
   LA.startDrive = function () {
     LA.freshRoad = null; LA.dirty = false; LA.said = 0;
     const r = LA.of();
     LA.frozen = Object.assign({}, r.shy);          // what the animals know this morning
-    LA.atStart = { shy: Object.keys(r.shy).length, roads: Object.keys(r.roads).length, drives: r.drives, disturbs: r.disturbs };
+    LA.atStart = { shy: Object.keys(r.shy).length, roads: Object.keys(r.roads).length, drives: r.drives, disturbs: r.disturbs, wires: r.wires || 0 };
   };
 
   /** THE FORGIVING HAPPENS AT THE END OF A DRIVE, NOT THE START. A drive that goes badly must
@@ -26373,6 +26465,12 @@ void main(){
       if (sp) out.push('The ' + sp.name.toLowerCase() + ' round ' + LA.placeName(+c[0] * LA.CELL, +c[1] * LA.CELL)
         + ' have been pushed about and they are keeping their distance. Give them room and they will settle in a drive or two.');
     }
+    const wp = LA.wirePlaces();
+    if (wp.length) {
+      let w = wp[0]; for (const q of wp) if (q.n > w.n) w = q;
+      out.push('Wire has come off this reserve ' + ((r.wires || 0) === 1 ? 'once' : (r.wires || 0) + ' times')
+        + ', and ' + LA.placeName(w.x, w.z) + ' more than anywhere. Worth a look on foot if you are down that way.');
+    }
     const g = LA.bestPlace();
     if (g) out.push(LA.cap(g.where) + ' has been good to you: ' + g.n + ' of your sightings have come from there.');
     return out;
@@ -26384,6 +26482,17 @@ void main(){
     const l = s && s.land;
     if (!l) return '';
     const bits = [];
+    /* FIRST, and phrased as a consequence rather than a count, because it is the only line in
+       this section that is about something outside the drive you have just finished. */
+    if (l.newWire) {
+      bits.push('<li><b>' + l.newWire + ' snare' + (l.newWire === 1 ? '' : 's') + ' lifted</b>, and the spot'
+        + (l.newWire === 1 ? '' : 's') + ' logged. The reserve has pulled wire in ' + l.wirePlaces + ' place'
+        + (l.wirePlaces === 1 ? '' : 's') + ' now &mdash; the Warden sandbox on the title screen draws its'
+        + ' intruders in nearer to those places than to the rest of the fence.</li>');
+    } else if (l.wire) {
+      bits.push('<li>No wire this morning. ' + l.wire + ' snare' + (l.wire === 1 ? ' has' : 's have')
+        + ' come off this reserve across every drive.</li>');
+    }
     if (l.newRoads) bits.push('<li>' + l.newRoads + ' road' + (l.newRoads === 1 ? '' : 's') + ' new to you this morning. You have now driven ' + l.roads + ' of the roads here.</li>');
     if (l.disturbs) bits.push('<li>' + l.disturbs + ' group' + (l.disturbs === 1 ? '' : 's') + ' pushed about. That ground will be shy for a drive or two, whether or not it cost you points.</li>');
     if (l.shy) bits.push('<li>' + l.shy + ' patch' + (l.shy === 1 ? '' : 'es') + ' of ground ' + (l.shy === 1 ? 'is' : 'are') + ' shy of you as you drive out.</li>');
@@ -26394,7 +26503,7 @@ void main(){
   };
 
   LA.summary = function () {
-    const r = LA.of(), st = LA.atStart || { roads: 0, disturbs: 0 };
+    const r = LA.of(), st = LA.atStart || { roads: 0, disturbs: 0, wires: 0 };
     /* `r.drives` is incremented at the END of the drive, and the card is worked out before
        that, so this one has to be counted in by hand or the section would say "Drive 1 here"
        on your second morning. */
@@ -26406,7 +26515,9 @@ void main(){
          "2 groups pushed about" above "9 patches holding a grudge" -- the same two events,
          reported twice, the second time as the spread that exists so there is no grid edge to
          feel. The neighbours' share is machinery, not a place. */
-      shy: Object.keys(r.shy).filter((k) => r.shy[k] >= LA.MARK).length, best: LA.bestPlace() };
+      shy: Object.keys(r.shy).filter((k) => r.shy[k] >= LA.MARK).length, best: LA.bestPlace(),
+      wire: r.wires || 0, newWire: Math.max(0, (r.wires || 0) - (st.wires || 0)),
+      wirePlaces: Object.keys(r.wire || {}).length };
   };
 })();
 /* ==== src/96-record.js — the lifetime record: what this player has built up across every drive ====
@@ -27007,8 +27118,58 @@ void main(){
   }
   /** stamp times on a path walked at `speed`, starting at t0; returns the end time */
   function timed(path, speed, t0, into) { let t = t0; for (let i = 0; i < path.length; i++) { if (i) t += U.dist(path[i - 1].x, path[i - 1].z, path[i].x, path[i].z) / speed; into.push({ x: path[i].x, z: path[i].z, t }); } return t; }
-  function fencePoint(rng) {
-    const b = W.HALF - FENCE_IN - 10;
+  /* WHAT THE DRIVE FOUND, READ BACK HERE.
+     Until now every foot entry in this simulation was drawn uniformly along the fence, which
+     assumes each metre of boundary is as likely as the next. Nobody who has walked a fence
+     line believes that: people come in where the ground lets them and where nobody looks, and
+     the snare lines sit on the game paths that run from there to water. 96-land.js remembers
+     every snare you lifted, carries each one to its nearest point on the boundary, and hands
+     back the weights. This is the drive and the sandbox being about the same reserve.
+
+     TWO PROPERTIES THIS MUST NOT BREAK, both of which the comparison depends on:
+       - a night still does not depend on the LAYOUT. Both slots are simulated against the same
+         pressure, so "A caught 3, B caught 5" stays a statement about A and B.
+       - a night DOES depend on the pressure, so the cache has to be keyed on it too. A cache
+         keyed on the seed alone would go on serving the night you drew before you found the
+         wire, and look perfectly consistent while doing it.
+     And the sign never DECIDES, only leans: `share` saturates well below 1 and is capped at
+     LA.PMAX, because one snare found is evidence, not a conclusion. */
+  /* HOW WIDE A "STRETCH OF FENCE" IS: a quarter of the way to the corner either side, so one
+     hotspot is about a quarter of the side it sits on -- a gap somebody uses, not a gate, and
+     not the whole boundary. Proportional for the same reason REACH is: a flat 450 m was a
+     third of a side on a reserve I had mis-sized by three. */
+  const SPREAD_FRAC = 0.25;
+  function fenceHalf() { return W.HALF - FENCE_IN - 10; }
+  function spread() { return fenceHalf() * SPREAD_FRAC; }
+  function press() {
+    if (!S.useSign || !LD.land || !LD.land.pressure) return [];
+    try { return LD.land.pressure(fenceHalf()) || []; } catch (e) { return []; }
+  }
+  function pressKey() {
+    if (!S.useSign || !LD.land || !LD.land.pressureKey) return '-';
+    try { return LD.land.pressureKey(fenceHalf()) || '-'; } catch (e) { return '-'; }
+  }
+  function pressShare(P) {
+    let tot = 0; for (const q of P) tot += q.w;
+    if (tot <= 0) return 0;
+    const cap = (LD.land && LD.land.PMAX) || 0.75;
+    return Math.min(cap, tot / (tot + 3));
+  }
+  function fencePoint(rng, P) {
+    const b = fenceHalf();
+    if (P && P.length && rng.chance(pressShare(P))) {
+      let r = rng.range(0, P.reduce((a, q) => a + q.w, 0)), pick = P[P.length - 1];
+      for (const q of P) { r -= q.w; if (r <= 0) { pick = q; break; } }
+      /* slide ALONG the fence, never off it: whichever coordinate is pinned to the boundary
+         stays pinned, or a weighted entry would start out in the veld beyond the wire. */
+      const onX = Math.abs(Math.abs(pick.x) - b) < 1;
+      for (let k = 0; k < 24; k++) {
+        const j = rng.range(-spread(), spread());
+        const p = onX ? { x: pick.x, z: U.clamp(pick.z + j, -b * 0.9, b * 0.9) }
+          : { x: U.clamp(pick.x + j, -b * 0.9, b * 0.9), z: pick.z };
+        if (W.waterDepthAt(p.x, p.z) <= 0.1) return p;
+      }
+    }
     for (let k = 0; k < 40; k++) {
       const side = rng.int(0, 3), u = rng.range(-b * 0.9, b * 0.9);
       const p = side === 0 ? { x: u, z: -b } : side === 1 ? { x: b, z: u } : side === 2 ? { x: u, z: b } : { x: -b, z: u };
@@ -27016,15 +27177,15 @@ void main(){
     }
     return { x: 0, z: -b };
   }
-  const NIGHTS = {};   // cache: mapId/seed -> intruders (a night never depends on the layout)
+  const NIGHTS = {};   // cache: mapId/seed/sign -> intruders (a night never depends on the layout)
   function nightOf(seed) {
-    const g = geo(), key = g.id + '/' + seed;
+    const g = geo(), P = press(), key = g.id + '/' + seed + '/' + pressKey();
     if (NIGHTS[key]) return NIGHTS[key];
     const rng = U.rng(seed * 7919 + 13);
     const list = [];
     const foot = rng.int(1, 3);
     for (let n = 0; n < foot; n++) {
-      const entry = fencePoint(rng), exit = rng.chance(0.5) ? entry : fencePoint(rng);
+      const entry = fencePoint(rng, P), exit = rng.chance(0.5) ? entry : fencePoint(rng, P);
       const tgt = g.waters.length ? rng.pick(g.waters) : { x: 0, z: 0, r: 30 };
       const ang = rng.range(0, U.TAU), tx = tgt.x + Math.sin(ang) * (tgt.r + 50), tz = tgt.z + Math.cos(ang) * (tgt.r + 50);
       const p1 = astar(g, entry.x, entry.z, tx, tz, seed * 31 + n), p2 = astar(g, tx, tz, exit.x, exit.z, seed * 31 + n + 17);
@@ -27035,6 +27196,8 @@ void main(){
       timed(p2.slice(1), speed, t, pts);
       list.push({ id: list.length + 1, kind: 'people', size: rng.int(2, 4), pts, label: rng.int(2, 4) + ' people on foot', target: tgt.name });
     }
+    /* THE VEHICLE IS NOT STEERED BY THE SIGN, and that is not an oversight. It comes through a
+       gate with its lights off, and a gate is where it is whatever you found in the bush. */
     if (g.gates.length && rng.chance(0.6)) {
       const gate = rng.pick(g.gates);
       const far = Object.keys(g.adj).filter((k) => { const n = W.MAP.nodes[k]; return n && U.dist(n.x, n.z, gate.x, gate.z) > 700; });
@@ -27382,12 +27545,16 @@ void main(){
        layout they wanted and then look at what it costs. The default is roughly one mast, or
        thirty cameras — deliberately a number that forces a choice. */
     budget: 30000,
+    /* ON by default. The whole point of the bridge is that a player who has lifted wire on a
+       drive sees it change the night without having to find a switch; the switch exists so the
+       difference can be LOOKED AT, which is also what makes it testable. */
+    useSign: true,
   };
   const storeKey = () => 'warden-sandbox-' + W.MAP.id;
-  function save() { try { localStorage.setItem(storeKey(), JSON.stringify({ layouts: S.layouts, names: S.names, rules: S.rules, seed: S.seed, budget: S.budget, nextId })); } catch (e) { /* private mode */ } }
+  function save() { try { localStorage.setItem(storeKey(), JSON.stringify({ layouts: S.layouts, names: S.names, rules: S.rules, seed: S.seed, budget: S.budget, useSign: S.useSign, nextId })); } catch (e) { /* private mode */ } }
   function load() {
     let d = null; try { d = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { d = null; }
-    if (d && d.layouts) { S.layouts = d.layouts; S.names = d.names || S.names; S.rules = (d.rules || DEFAULT_RULES()).map(fixRule); S.seed = d.seed || 1; S.budget = typeof d.budget === 'number' ? d.budget : 30000; nextId = Math.max(d.nextId || 1, ...[...d.layouts.A, ...d.layouts.B].map((s) => s.id + 1), 1); }
+    if (d && d.layouts) { S.layouts = d.layouts; S.names = d.names || S.names; S.rules = (d.rules || DEFAULT_RULES()).map(fixRule); S.seed = d.seed || 1; S.budget = typeof d.budget === 'number' ? d.budget : 30000; S.useSign = d.useSign !== false; nextId = Math.max(d.nextId || 1, ...[...d.layouts.A, ...d.layouts.B].map((s) => s.id + 1), 1); }
     else { nextId = 1; S.layouts = { A: layoutObvious(), B: layoutLinked() }; S.rules = DEFAULT_RULES(); S.seed = 1; }
   }
   const L = () => S.layouts[S.slot];
@@ -27488,6 +27655,7 @@ void main(){
   <button class="btn" type="button" data-slot="A">A</button><button class="btn" type="button" data-slot="B">B</button>
   <span>Night</span>
   <button class="btn" type="button" id="wd-prev" aria-label="Previous night">‹</button><strong id="wd-seed">1</strong><button class="btn" type="button" id="wd-next" aria-label="Next night">›</button>
+  <button class="btn" type="button" id="wd-sign" aria-pressed="true" title="Draw tonight's intruders in nearer to the places you have lifted snares">Found sign</button>
   <button class="btn" type="button" id="wd-close">Close</button>
 </div>
 <div class="wd-map"><canvas id="wd-c" role="img" aria-label="Top-down map of the reserve with the sensors you have placed and tonight's simulated intruders"></canvas>
@@ -27505,6 +27673,20 @@ void main(){
     el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { S.tab = b.dataset.tab; panel(); }));
     $('wd-prev').addEventListener('click', () => { S.seed = Math.max(1, S.seed - 1); rerun(); });
     $('wd-next').addEventListener('click', () => { S.seed += 1; rerun(); });
+    $('wd-sign').addEventListener('click', () => {
+      S.useSign = !S.useSign; save();
+      /* SYNCHRONOUSLY, and then the simulation in its own time. `rerun()` is debounced by 30 ms
+         so that dragging a sensor about does not re-simulate the night on every mouse move --
+         which is right for the map and wrong for a button, whose own label would otherwise lag
+         its own press. The night can take the 30 ms; the control cannot. */
+      syncTop(); rerun();
+      const P = press();
+      note(!S.useSign ? 'Found sign off. Tonight\u2019s intruders are drawn anywhere along the fence, evenly.'
+        : P.length ? 'Found sign on. Tonight\u2019s intruders lean towards the ' + P.length + ' stretch'
+            + (P.length > 1 ? 'es' : '') + ' of fence nearest the wire you have lifted \u2014 about '
+            + Math.round(pressShare(P) * 100) + '% of the people on foot.'
+          : 'Found sign on, but no wire has been lifted on this reserve yet. Take a drive, get out on foot, and clear a snare.');
+    });
     $('wd-close').addEventListener('click', () => WD.close());
     $('wd-play').addEventListener('click', () => { S.playing = !S.playing; if (S.playing && S.t >= NIGHT) S.t = 0; loop(); syncTime(); });
     $('wd-t').addEventListener('input', (e) => { S.t = +e.target.value; S.playing = false; syncTime(); draw(); panelTimes(); });
@@ -27550,6 +27732,28 @@ void main(){
     // fence
     const b = W.HALF - FENCE_IN;
     cx.setLineDash([8, 5]); cx.lineWidth = 2; cx.strokeStyle = 'rgba(245,240,220,.9)'; cx.strokeRect(sx(-b), sz(-b), 2 * b * s, 2 * b * s); cx.setLineDash([]);
+    /* WHERE THE WIRE WAS, and what it does to the fence. Drawn UNDER the sensors and the
+       intruders, because it is the standing fact the night is drawn against rather than part
+       of the night. The mark is where you lifted a snare; the heavy stretch of fence is where
+       that makes somebody more likely to come over. */
+    if (S.useSign && LD.land) {
+      const P = press();
+      for (const q of P) {
+        const a = U.clamp(q.w / 2.5, 0.18, 0.8), sp = spread(), onX = Math.abs(Math.abs(q.x) - fenceHalf()) < 1;
+        cx.beginPath();
+        if (onX) { cx.moveTo(sx(q.x), sz(q.z - sp)); cx.lineTo(sx(q.x), sz(q.z + sp)); }
+        else { cx.moveTo(sx(q.x - sp), sz(q.z)); cx.lineTo(sx(q.x + sp), sz(q.z)); }
+        cx.lineWidth = 6; cx.strokeStyle = `rgba(255,59,48,${a.toFixed(2)})`; cx.stroke();
+        cx.beginPath(); cx.moveTo(sx(q.x), sz(q.z)); cx.lineTo(sx(q.from.x), sz(q.from.z));
+        cx.lineWidth = 1; cx.setLineDash([2, 4]); cx.strokeStyle = 'rgba(255,59,48,.5)'; cx.stroke(); cx.setLineDash([]);
+      }
+      for (const w of (LD.land.wirePlaces ? LD.land.wirePlaces() : [])) {
+        const X = sx(w.x), Y = sz(w.z), r = 5;
+        cx.beginPath(); cx.moveTo(X - r, Y - r); cx.lineTo(X + r, Y + r); cx.moveTo(X + r, Y - r); cx.lineTo(X - r, Y + r);
+        cx.lineWidth = 2.2; cx.strokeStyle = '#ff3b30'; cx.stroke();
+        if (w.n > 1) tag(X + 8, Y - 8, w.n + ' snares');
+      }
+    }
     // lodge + gates
     marker(sx(g.camp.x), sz(g.camp.z), 'L', '#1b2219', g.camp.name);
     for (const gt of g.gates) marker(sx(gt.x), sz(gt.z), 'G', '#5a4a14', gt.name);
@@ -27677,7 +27881,8 @@ void main(){
   }
   let noteTimer = 0;
   function note(t) { const n = $('wd-note'); n.textContent = t; clearTimeout(noteTimer); noteTimer = setTimeout(baseNote, 3500); }
-  function baseNote() { const n = $('wd-note'); if (n) n.textContent = 'Simulation. Intruders and sensor figures are invented for illustration, not WPS data. Same night number = same intruders for every layout.'; }
+  function baseNote() { const n = $('wd-note'); if (n) n.textContent = ('Simulation. Intruders and sensor figures are invented for illustration, not WPS data. Same night number = same intruders for every layout.'
+    + (S.useSign && press().length ? ' Entry points lean towards the snares you lifted on a drive.' : '')); }
 
   /* ---------------- run + play ---------------- */
   let rerunTimer = 0;
@@ -27706,6 +27911,15 @@ void main(){
     document.querySelectorAll('#warden [data-slot]').forEach((b) => b.classList.toggle('on', b.dataset.slot === S.slot));
     document.querySelectorAll('#warden [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
     $('wd-seed').textContent = S.seed;
+    const sg = $('wd-sign');
+    if (sg) {
+      const n = press().length;
+      sg.classList.toggle('on', !!S.useSign && n > 0);
+      sg.setAttribute('aria-pressed', String(!!S.useSign));
+      /* the button says what it HAS, not only what it does: "Found sign" with nothing behind it
+         reads as a feature that is not working rather than a reserve with no history yet. */
+      sg.textContent = S.useSign && n ? 'Found sign \u00b7 ' + n : 'Found sign';
+    }
   }
 
   /* ---------------- the side panel ---------------- */
@@ -28020,6 +28234,9 @@ void main(){
     budget: (v) => { if (typeof v === 'number') S.budget = v; return S.budget; },
     mk: (type, x, z, h) => mk(type, x, z, h), STALE, ON_SCENE, RESP, ATOMS, CORROB, QUIET,
     whereOf: (x, z) => whereOf(x, z),
+    press, pressKey, pressShare, fenceHalf, spread,
+    fencePoint: (seed, P) => fencePoint(U.rng(seed), P === undefined ? press() : P),
+    useSign: (v) => { if (v !== undefined) { S.useSign = !!v; } return S.useSign; },
   };
 })();
 /**
