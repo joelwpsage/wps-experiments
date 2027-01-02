@@ -1245,6 +1245,14 @@ uniform mat4 uParts[16];
 uniform vec3 uCam;
 uniform float uTime;
 uniform vec4 uSway;
+/* xy: the unit direction the wind blows TOWARDS. z: how hard, 0..1.
+   The sway this shader had was a little circle -- every blade of grass and every leaf tracing its
+   own ellipse in place, which reads as "alive" and says nothing whatever about which way the air
+   is moving. Now that an animal's nose depends on the wind, the player has to be able to SEE the
+   wind, and the veld in front of them is the only instrument a guide actually uses for it. So the
+   wobble stays (it is right for a still morning) and a LEAN is added on top of it, the same way
+   for every plant in the reserve, growing with the wind's strength. */
+uniform vec3 uWind;
 out vec3 vW; out vec3 vN; out vec3 vC; out vec2 vUV; out vec3 vO; out vec3 vON;
 void main(){
   vec3 p = aPos; vec3 n = aNrm; vec3 c = aCol.rgb;
@@ -1257,8 +1265,15 @@ void main(){
   p = vec3(cs*p.x + sn*p.z, p.y, -sn*p.x + cs*p.z);
   n = vec3(cs*n.x + sn*n.z, n.y, -sn*n.x + cs*n.z);
   float w = aCol.a * uSway.x * aI1.y;
-  p.x += sin(uTime*uSway.y + aI1.z + aI0.x*0.05) * w;
-  p.z += cos(uTime*uSway.y*0.83 + aI1.z*1.7 + aI0.z*0.05) * w * 0.7;
+  /* Gusts travel. The spatial term makes the lean arrive as a band crossing the ground rather
+     than the whole reserve breathing in unison, which is the difference between wind and a pump;
+     the period works out at roughly three hundred metres, about the size of a real gust front. */
+  float gust = 0.58 + 0.42*sin(uTime*uSway.y*0.55 + aI1.z*0.8 + dot(aI0.xz, vec2(0.021, 0.017)));
+  p.xz += uWind.xy * (w * uWind.z * 2.6 * gust);
+  // ...and the idle wobble gives way as it gets up: a blade being held over does not also wander.
+  float idle = 1.0 - 0.5*uWind.z;
+  p.x += sin(uTime*uSway.y + aI1.z + aI0.x*0.05) * w * idle;
+  p.z += cos(uTime*uSway.y*0.83 + aI1.z*1.7 + aI0.z*0.05) * w * 0.7 * idle;
   p += aI0.xyz;
   c *= aICol.rgb * 2.0;
 #elif MODE == 2
@@ -1763,6 +1778,7 @@ void main(){
       if (u.uVP) gl.uniformMatrix4fv(u.uVP, false, G.vp);
       if (u.uCam) gl.uniform3f(u.uCam, c.x, c.y, c.z);
       if (u.uTime) gl.uniform1f(u.uTime, e.time || 0);
+      if (u.uWind) gl.uniform3fv(u.uWind, e.wind || NOWIND);
       if (u.uSunDir) gl.uniform3fv(u.uSunDir, e.sunDir);
       if (u.uSunCol) gl.uniform3fv(u.uSunCol, lin3(e.sunCol));
       if (u.uSkyCol) gl.uniform3fv(u.uSkyCol, lin3(e.skyCol));
@@ -1787,7 +1803,7 @@ void main(){
   }
   function setCull(on) { if (G._cull !== on) { if (on) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE); G._cull = on; } }
   function bindTex(t) { t = t || G.white; if (G._tex !== t) { gl.bindTexture(gl.TEXTURE_2D, t); G._tex = t; } }
-  const WHITE3 = [1, 1, 1], NOSWAY = [0, 0, 0, 0];
+  const WHITE3 = [1, 1, 1], NOSWAY = [0, 0, 0, 0], NOWIND = [0, 0, 0];
   function drawOpts(prog, o) {
     const u = prog.u;
     gl.uniform4f(u.uOpt, o.tex ? 1 : 0, o.alphaTest || 0, o.normal || 0, o.unlit || 0);
@@ -8183,7 +8199,12 @@ void main(){
   const mdl = M.create();
   W.draw = function (cam, env, opt) {
     opt = opt || {};
-    const sway = opt.reducedMotion ? 0 : (env.weather === 'rain' ? 0.075 : 0.045);
+    /* HOW MUCH THE VEG MOVES NOW FOLLOWS THE WIND, where it used to be one constant with a
+       single exception for rain. Half the point of giving the reserve a readable wind is that a
+       dead-still dawn should LOOK dead still -- grass that wobbles identically at five in the
+       morning and two in the afternoon is telling the player the opposite of what the animals
+       are about to act on. `env.wind[2]` is the strength; 10-gfx.js leans it along `[0]`/`[1]`. */
+    const sway = opt.reducedMotion ? 0 : (env.weather === 'rain' ? 0.075 : 0.045) * W.swayGain(env);
     if (!env.underwater) G.sky();        // under the water there is no sky, only more water
     G.mesh(R.terrain, null, { tex: R.detailTex, normal: 0, bump: 9, spec: 0.02, rough: 0.88, texSize: 512 });
     G.mesh(R.props, null, { normal: 1 });
@@ -8242,12 +8263,19 @@ void main(){
       G.instanced(R.grassFar, R.matGrass);
     }
   };
+  /** 0.35 (barely breathing) to about 1.65 (properly blowing), from the wind on the env */
+  W.swayGain = function (env) {
+    const w = env && env.wind;
+    const s = w && isFinite(w[2]) ? w[2] : 0.5;     // no wind on the env (the title scene): as it was
+    return 0.35 + 1.3 * U.clamp(s, 0, 1);
+  };
   /** grass material for patches drawn elsewhere (around animal groups) */
   W.grassMat = function (sway) { R.matGrass.sway = sway; return R.matGrass; };
   /** everything in the scenery that casts a shadow, drawn from the sun's side (between G.shadowBegin and G.shadowEnd) */
   W.drawCasters = function (cam, env, opt) {
     opt = opt || {};
-    const sway = opt.reducedMotion ? 0 : (env.weather === 'rain' ? 0.075 : 0.045), vegSway = [sway, 1.1, 0, 0];
+    // the same gain as the lit pass, so a bush and its shadow do not lean different amounts
+    const sway = opt.reducedMotion ? 0 : (env.weather === 'rain' ? 0.075 : 0.045) * W.swayGain(env), vegSway = [sway, 1.1, 0, 0];
     G.mesh(R.props, null, { normal: 1 });
     if (R.wheel && W.windmill) {
       M.trs(mdl, 0, W.windmill.x, W.windmill.y, W.windmill.z, 0, opt.reducedMotion ? 0.4 : env.time * 1.4, 0, 1);
@@ -9186,6 +9214,14 @@ void main(){
     if (d < 70) { g.roadT = (g.roadT || 0) - dt; if (g.roadT <= 0 || g.roadGap === undefined) { g.roadT = 0.5; const rq = W.roadNear(g.x, g.z, 40); g.roadGap = rq ? Math.max(0, rq.d - rq.road.hw - g.radius * 0.7) : 99; g.roadHw = rq ? rq.road.hw : 3; } }
     else g.roadGap = undefined;
     const gap = g.roadGap === undefined ? 99 : g.roadGap;
+    /* THE WIND. One multiplier, asked for once, applied to the two distances that decide
+       everything: how far off this animal notices the vehicle, and how far off it leaves. It
+       comes back as exactly 1 for every bird, everything upwind, and everything on a verge it
+       made its peace with years ago -- so on most of this reserve for most of a drive these
+       lines change nothing at all, which is the point. `91-wind.js` owns the judgement; this is
+       the only place in the animal model that asks for it. */
+    const wf = (!walk && LD.wind) ? LD.wind.onGroup(g, veh, gap) : 1;
+    if (wf > 1) zone *= wf;
     // an animal that has chosen to stand near the road is at ease with vehicles passing at that distance, as long as they pass gently
     // (untroubled up to about 35 km/h, heads up and watching by 40, gone by 45)
     if (!veh.offroad && fD > 0 && gap < 60) zone = Math.min(zone, Math.max(5, gap + (g.roadHw || 3)) * (speedF < 0.95 ? 0.8 + 0.42 * speedF : 1.2 + 1.2 * (speedF - 0.95) + Math.max(0, speedF - 1.3) * 2));
@@ -9201,11 +9237,15 @@ void main(){
     const shy = (eco.calm ? 0.6 : 1) * (g.sensitive ? 1.2 : 1);
     let gain = pressure * (0.2 + 0.8 * speedF * speedF * speedF) * quiet * shy * (g.yieldT ? 0.45 : 1);
     if (walk) gain = pressure * (0.3 + 0.95 * Math.min(1, vs / 2.4)) * quiet * shy * (1 - 0.8 * hide);
-    const settle = still ? (veh.engineOn ? 0.3 : 0.42) : 0.25;
+    /* An animal that has your scent does not settle the way one that merely saw you does. Without
+       this you could sit downwind of a rhino with the engine off and watch its stress drain away
+       while it was standing in your smell, which is the one thing it would not do. */
+    const settle = (still ? (veh.engineOn ? 0.3 : 0.42) : 0.25) / wf;
     g.stress += (gain * 0.8 - settle * (1 - pressure)) * dt;
     // inside its flight distance an animal bolts; one that has chosen to be near the road tolerates vehicles that stay on it
     let fTrig = fD * (0.45 + 0.55 * speedF) * (veh.offroad ? 1.4 : 1);
     if (walk) fTrig = (fD * (1.1 + 0.55 * Math.min(1, vs / 2.4)) + 4) * (1 - 0.72 * hide);
+    if (wf > 1) fTrig *= wf;
     if (!veh.offroad) fTrig = Math.min(fTrig, Math.max(2, gap + (g.roadHw || 3) * U.clamp((speedF - 1.22) * 2.5, 0, 1.3)));    // from the road, only above about 40 km/h
     if (fD > 0 && d < fTrig) g.stress += 1.3 * dt;
     if (d < 7 && vs > 1.5) {                                        // about to be run into
@@ -10810,9 +10850,17 @@ void main(){
        explains why that instant is late for rain); the picture has to be continuous either side
        of it, or the flip is a cut. */
     const st = LD.weather ? LD.weather.turning() : null;
-    if (!st) return W.envAt(d.hour, c.season, d.weather, d.mistLeft);
-    return W.envBlend(W.envAt(d.hour, c.season, st.from, d.mistLeft),
-      W.envAt(d.hour, c.season, st.to, 0), st.t, d.weather);
+    const env = !st ? W.envAt(d.hour, c.season, d.weather, d.mistLeft)
+      : W.envBlend(W.envAt(d.hour, c.season, st.from, d.mistLeft),
+        W.envAt(d.hour, c.season, st.to, 0), st.t, d.weather);
+    /* THE WIND RIDES ON THE ENV, because the env is the one thing that already reaches both the
+       simulation and every shader in the game, once a frame, with nothing to plumb. The vertex
+       shader leans the grass along `wind.xy` by `wind.z` (see `uWind` in 10-gfx.js); the animal
+       model reads the same figures out of `LD.danger` directly. One source, two consumers, no
+       copy that can go stale. */
+    const DG = LD.danger;
+    if (DG && isFinite(DG.wind)) env.wind = [U.hx(DG.wind), U.hz(DG.wind), DG.windSpeed || 0];
+    return env;
   };
   GM.simPaused = function () {
     if (GM.state !== 'drive') return true;
@@ -10988,6 +11036,8 @@ void main(){
     // after the camera (it adds the shake of something coming at you) and before WL.update, so a
     // group that has committed to a charge is already flagged when the wildlife code reads it
     if (LD.danger) LD.danger.update(dt);
+    // after the wind has drifted this frame, so what Sipho says about it is this frame's wind
+    if (LD.wind) LD.wind.update(dt);
     if (inp.wheelBino) { /* reserved */ }
     // the tracker calls out movement only when the spotting markers are off: with markers on, the pins already show where to look
     WL.update({ dt, hour: d.hour, env: d.env, veh: GM.platform(), cam: V.cam, zoom: V.zoom, hints: LD.settings.hints && !(LD.ui.markersOn && LD.ui.markersOn()), scenes: true });
@@ -19470,27 +19520,80 @@ void main(){
   function resetWind() {
     DG.wind0 = Math.random() * U.TAU;       // the bearing it blows towards
     DG.wind = DG.wind0; DG.windPh = Math.random() * 6;
+    DG.gustPh = Math.random() * 6;
+    const d = GM.drive;
+    DG.windSpeed = DG.windFor(d ? d.hour : 9, d ? d.weather : 'clear');
   }
   /** the wind swings over a morning rather than boxing the compass: steady enough to plan around */
   function driftWind(dt) {
     DG.windPh += dt * 0.014;
     DG.wind = U.wrapPi(DG.wind0 + Math.sin(DG.windPh) * 0.5);
+    const d = GM.drive;
+    const aim = DG.windFor(d ? d.hour : 9, d ? d.weather : 'clear');
+    /* Gusts over the hour's figure, rather than the figure itself. A wind that sat exactly on its
+       hourly number would be a dial; one that jumped about would be unplannable, and planning
+       around it is the entire thing the mechanic asks of a player. Two sine terms at different
+       rates, so it breathes instead of pulsing. */
+    DG.gustPh += dt * 0.09;
+    const gust = 1 + 0.22 * Math.sin(DG.gustPh) + 0.12 * Math.sin(DG.gustPh * 2.7 + 1.3);
+    DG.windSpeed = U.clamp(aim * gust, 0, 1);
   }
+
+  /* ================= how hard it is blowing =================
+     A bearing says which way. Every other question worth asking about a wind is how much of it
+     there is, and until now there was no answer to that at all -- the game had a direction and an
+     implied constant strength, which is why the wind could be modelled on foot and still be
+     invisible from the vehicle.
+
+     First light in the lowveld is usually dead still. That is half the reason a game drive leaves
+     in the dark: the air has not started moving, the night's sound is still on the ground, and
+     scent is not being thrown about. It gets up as the ground heats, holds through the early
+     afternoon, and drops again towards dark.
+
+     The sky multiplies it, and the clearest case runs against instinct: MIST IS A STILL MORNING.
+     A mist does not survive a wind -- if the air were moving there would be no mist -- so a
+     player who works out that the misty mornings are the ones to stalk on has learned something
+     true, and learned it from the game rather than from a tooltip. Cloud and rain come with air
+     that is moving, and haze settles in air that is not. */
+  const WX_WIND = { mist: 0.15, haze: 0.8, clear: 1, overcast: 1.25, rain: 1.4 };
+  /** 0 (dead still) to 1 (blowing properly), for an hour of the day under a given sky */
+  DG.windFor = function (hour, weather) {
+    const h = isFinite(hour) ? hour : 9;
+    const up = U.smooth(5, 14, h), down = 1 - U.smooth(14, 21, h);
+    const base = 0.05 + 0.8 * Math.min(up, down);
+    const wx = WX_WIND[weather];
+    return U.clamp(base * (wx === undefined ? 1 : wx), 0, 1);
+  };
   /** what the player would say if you asked them which way the wind was */
   DG.windWord = () => 'wind from the ' + compass(DG.wind + Math.PI);
+  /** ...and how much of it: the words a guide would actually use, not a number */
+  DG.windHow = function (s) {
+    const v = s === undefined ? DG.windSpeed : s;
+    return v < 0.12 ? 'dead still' : v < 0.3 ? 'barely moving' : v < 0.52 ? 'a light breeze'
+      : v < 0.75 ? 'a steady wind' : 'blowing hard';
+  };
 
-  /** how much of your scent this spot is getting: 1 dead downwind and close, 0 upwind or far */
-  DG.scentAt = function (tx, tz) {
-    const AR = LD.arrival;
-    if (!AR || !AR.on || AR.mode !== 'roam') return 0;
-    const dx = tx - AR.x, dz = tz - AR.z, d = Math.hypot(dx, dz);
-    if (d > DG.SCENT_R || d < 0.2) return 0;
+  /** How much of the scent of whatever is at (ax,az) is reaching (tx,tz): 1 dead downwind and
+      close, 0 upwind or out of range.
+      THE WALKER'S OWN MODEL IS UNCHANGED. `scentAt` below now calls through here with exactly the
+      arithmetic it used to do inline, because the foot stalk is signed-off behaviour and the one
+      thing a change about the VEHICLE must not do is quietly re-tune it. */
+  DG.scentFrom = function (ax, az, tx, tz, R) {
+    if (!(R > 0)) return 0;
+    const dx = tx - ax, dz = tz - az, d = Math.hypot(dx, dz);
+    if (d > R || d < 0.2) return 0;
     const off = Math.abs(U.angDiff(DG.wind, U.headingTo(dx, dz)));
     // Square the range term rather than taper it linearly: scent does not thin out politely with
     // distance, it hangs about close in and then runs out. A linear falloff left a herd fifty
     // metres dead downwind only half aware of you, which is not what fifty metres downwind means.
-    const f = d / DG.SCENT_R;
+    const f = d / R;
     return U.clamp(1 - off / DG.SCENT_CONE, 0, 1) * U.clamp(1 - f * f, 0, 1);
+  };
+  /** how much of your scent this spot is getting, on foot */
+  DG.scentAt = function (tx, tz) {
+    const AR = LD.arrival;
+    if (!AR || !AR.on || AR.mode !== 'roam') return 0;
+    return DG.scentFrom(AR.x, AR.z, tx, tz, DG.SCENT_R);
   };
 
   /* ================= cover =================
@@ -19684,8 +19787,12 @@ void main(){
       if (!afoot && !DG.live.sc.holds) abort('left');
       else tickLive(dt);
     }
-    if (!afoot) { DG.near = null; applyShake(); return; }
+    /* ABOVE THE AFOOT RETURN, and that is the fix rather than the feature. `driftWind` has
+       existed since the walking model went in and has only ever run while the player was out of
+       the vehicle, so on every drive where nobody got out the wind sat on its opening bearing for
+       the whole hour. Nothing could feel that, because nothing but the walker read the wind. */
     driftWind(dt);
+    if (!afoot) { DG.near = null; applyShake(); return; }
     if (!DG.said.wind && LD.guide) {
       DG.said.wind = 1;
       LD.guide.say('Before anything else: ' + DG.windWord() + '. Keep it in your face or across you and we can get close to almost anything out here. Let it get behind you and they will be gone before you see them.', 13);
@@ -23303,6 +23410,208 @@ void main(){
   IN.ACTIONS.push({ id: 'spot', label: 'Spotlight on / off' });
   IN.DEFAULT_KEYS.spot = [SP.chooseKey(), ''];
   if (IN.keys && !IN.keys.spot) IN.keys.spot = IN.DEFAULT_KEYS.spot.slice();
+})();
+/* ==== src/91-wind.js — the wind, from the vehicle ====
+
+   THE WIND ALREADY EXISTED AND ONLY THE WALKER COULD FEEL IT.
+   `90-danger.js` has carried a proper wind since the walking model went in: a bearing it blows
+   towards, a drift across the morning, a scent cone, and the rule that being downwind undoes
+   every other thing you did about cover. All of it was gated behind `AR.mode === 'roam'`, so the
+   moment you were back in the seat the wind stopped existing. Two consequences, and the second
+   is worse than the first: the thing a guide checks more often than anything else did not matter
+   while driving, and `driftWind` never ran at all on a drive where nobody got out.
+
+   WHAT THIS IS NOT. It is not "animals now flee from the vehicle more". Plains game beside a
+   road has decided a Land Cruiser is furniture, and that decision is already modelled, carefully,
+   in `50-wild.js` -- an impala grazing the verge tolerates a vehicle that passes gently, and it
+   SHOULD, and nothing here is allowed to take that away. So the wind is scaled by two things
+   that are both nearly zero in exactly that case:
+
+   1. WHOSE NOSE IT IS. A white rhino will not resolve you at forty metres and will have you at
+      four hundred downwind; that is the single most-repeated fact in African guiding and it is
+      true. A giraffe is the opposite animal -- it saw you from the next valley and its nose was
+      never the point. Birds here are the extreme: Old World vultures find a carcass by WATCHING
+      each other and watching the ground, not by smell, which is the whole difference between
+      them and a New World turkey vulture. Birds and reptiles get zero.
+   2. WHETHER IT HAS ACCEPTED YOU YET. Beside the road, habituated, the wind is worth almost
+      nothing, because the animal already knows a vehicle is there and has decided it does not
+      care. Off the road, or far out in the bush, it is worth everything.
+
+   So the wind bites on a rhino you are creeping up on off-road, and does essentially nothing to
+   the impala on the verge. That is the real shape of it, and it is why this is a craft mechanic
+   rather than a tax.
+
+   THE PLAYER CANNOT SMELL, so an invisible rule would be an invisible punishment. Three things
+   make it legible, and they are the reason this was worth building at all:
+     - the veld leans (`10-gfx.js` / `41-worldgfx.js`): grass and leaves bend with the wind
+       instead of wobbling in place, so the wind is readable off the ground in front of you;
+     - Sipho reads it out at the start and when it has swung right round;
+     - and he says so, once, when you are closing on something that is about to get your scent.
+   Sipho's warning is the part that turns it into a decision: come round the other side.
+*/
+'use strict';
+(function () {
+  const LD = window.LD, U = LD.U;
+  const WN = LD.wind = {};
+
+  /* How far the smell of a vehicle -- diesel, hot metal, dust, and four people -- carries on a
+     wind that is really blowing. Far more than a person: `DG.SCENT_R` is 120 m for a crouching
+     walker and this is 420, which is the figure guides quote for a rhino winding a vehicle. It
+     is scaled by the wind's strength at the time, so on a dead-still morning it is a quarter of
+     that and you can get away with almost anything. */
+  WN.VEH_R = 420;
+  WN.STILL = 0.25;       // the share of that reach left when the air is not moving at all
+  WN.GAIN = 1.1;         // the most the wind can add to an animal's reach, as a multiple
+
+  /* How much the animal has already accepted the road it can see you on. Inside ROAD_FREE metres
+     of the verge it has chosen to stand there, knowing vehicles pass; ROAD_FULL metres out it has
+     chosen nothing of the sort. ROAD_CAP stops a roadside animal ever being fully exposed, so the
+     "animals beside the road tolerate a gentle vehicle" rule in 50-wild.js can never be overruled
+     by this one -- the two models meet rather than fight. */
+  WN.ROAD_FREE = 8;
+  WN.ROAD_FULL = 70;
+  WN.ROAD_CAP = 0.75;
+
+  /* ---------------- whose nose it is ----------------
+     By FAMILY, because that is the level at which the answer is actually the same for every
+     member, and because it means a species added later inherits a defensible figure instead of
+     nothing. Each line is a claim about the animal, not a difficulty knob. */
+  WN.NOSE = {
+    Rhinocerotidae: 1.00,   // poor eyes, famously; the textbook case and the reason for all this
+    Elephantidae: 0.95,     // more olfactory receptor genes than any other land mammal measured
+    Orycteropodidae: 0.90,  // aardvark: nearly blind, works the whole night down its nose
+    Bovidae: 0.85,          // buffalo, kudu, nyala, bushbuck, impala -- winding you is THE moment
+    Suidae: 0.85,           // warthog and bushpig root by nose and feed with their eyes down
+    Hyaenidae: 0.80,        // finds carrion across kilometres of dark veld by smell alone
+    Mustelidae: 0.80,       // honey badger
+    Canidae: 0.70,          // jackal, wild dog
+    Hystricidae: 0.70,      // porcupine: nocturnal, poor eyes
+    Viverridae: 0.70,       // civet, genet
+    Manidae: 0.65,          // pangolin: tiny eyes, hunts ants by scent
+    Herpestidae: 0.60,      // mongooses
+    Equidae: 0.60,          // zebra
+    Leporidae: 0.60,        // hares
+    Hippopotamidae: 0.50,
+    Felidae: 0.40,          // lion, leopard, cheetah hunt by eye and ear; scent does not rout them
+    Giraffidae: 0.35,       // saw you from a kilometre away; the nose was never the point
+    Sciuridae: 0.30,
+    Cercopithecidae: 0.20,  // baboon and vervet are visual animals, and they were watching already
+  };
+  WN.NOSE_MAMMAL = 0.50;    // an unlisted mammal: middling, never zero
+
+  /** 0 (cannot smell you and never could) to 1 (will have you at four hundred metres) */
+  WN.noseOf = function (sp) {
+    if (!sp) return 0;
+    /* Birds and reptiles are zero, and that is a fact about them rather than a simplification.
+       No bird in this reserve hunts or flees by scent, and a snake's tongue is for following a
+       trail on the ground, not for catching a Land Cruiser on the breeze. */
+    if (sp.group !== 'mammal') return 0;
+    const n = WN.NOSE[sp.family];
+    return n === undefined ? WN.NOSE_MAMMAL : n;
+  };
+
+  /** how far the vehicle's scent carries right now */
+  WN.reach = function () {
+    const DG = LD.danger, s = DG && isFinite(DG.windSpeed) ? DG.windSpeed : 0.4;
+    return WN.VEH_R * (WN.STILL + (1 - WN.STILL) * s);
+  };
+
+  /** how exposed this animal is, given how far off the road it is: 0 beside the verge, 1 out in
+      the bush, and always 1 once the vehicle has left the road itself */
+  WN.exposure = function (gap, offroad) {
+    if (offroad) return 1;
+    if (!isFinite(gap)) return WN.ROAD_CAP;
+    return WN.ROAD_CAP * U.clamp((gap - WN.ROAD_FREE) / (WN.ROAD_FULL - WN.ROAD_FREE), 0, 1);
+  };
+
+  /** how much of the vehicle's scent is reaching this group, 0..1 — the wind alone, before any
+      question of whether this animal cares */
+  WN.scentOn = function (g, veh) {
+    const DG = LD.danger;
+    if (!g || !veh || !DG || !DG.scentFrom) return 0;
+    if (veh.isWalker) return 0;       // on foot the walker's own model owns this, untouched
+    return DG.scentFrom(veh.x, veh.z, g.x, g.z, WN.reach());
+  };
+
+  /** THE ONE NUMBER 50-wild.js ASKS FOR: a multiplier (>= 1) on how far off this animal notices
+      and reacts to the vehicle, because of the wind. 1 means the wind is not in it at all, which
+      is the answer for every bird, every reptile, everything upwind, and everything standing on
+      a verge it has long since made its peace with. */
+  WN.onGroup = function (g, veh, gap) {
+    if (!g || !veh || veh.isWalker) return 1;
+    const nose = WN.noseOf(g.sp);
+    if (nose <= 0) return 1;
+    const exp = WN.exposure(gap, !!veh.offroad);
+    if (exp <= 0) return 1;
+    const sc = WN.scentOn(g, veh);
+    if (sc <= 0) return 1;
+    const DG = LD.danger, s = DG && isFinite(DG.windSpeed) ? DG.windSpeed : 0.4;
+    return 1 + WN.GAIN * nose * exp * sc * s;
+  };
+
+  /* ================= saying it out loud =================
+     A player cannot smell, so a rule about scent that is never spoken is an invisible
+     punishment. Two lines, and they are deliberately different in kind.
+
+     The FIRST is orientation, once, early: which way and how hard. It is the line a guide
+     actually opens with, and on a dead-still morning it says the opposite thing -- that the air
+     is not moving and you can get close to anything today -- because that is the more useful
+     fact and a player who hears both learns that the wind is a condition rather than a penalty.
+
+     The SECOND is the one that makes this a decision instead of a tax: said while you are still
+     closing, about an animal that has NOT reacted yet, naming where it is and what is about to
+     happen. Come round the other side. Capped and spaced, because a guide who said it every
+     time would be noise, and the third time you hear it you should already have worked it out. */
+  WN.SAY_AT = 34;            // seconds in: after the welcome, before 96-land.js has its say at 58
+  WN.WARN_NOSE = 0.6;        // only for animals the wind genuinely gives away
+  WN.WARN_SCENT = 0.3;       // how much of the vehicle's smell they have to be getting
+  WN.WARN_NEAR = 220;        // metres: close enough that it is about to matter
+  WN.WARN_GAP = 80;          // seconds between warnings
+  WN.WARN_MAX = 3;           // and no more than this in a drive
+
+  function clockOf(x, z) {
+    const V = LD.veh;
+    const rel = U.angDiff(V.heading, U.headingTo(x - V.x, z - V.z));
+    return (((Math.round(rel / (Math.PI / 6)) % 12) + 12) % 12 || 12) + ' o\u2019clock';
+  }
+
+  WN.update = function () {
+    const GM = LD.game, DG = LD.danger, WL = LD.wild, V = LD.veh;
+    const d = GM && GM.drive;
+    if (!d || GM.state !== 'drive' || !DG) return;
+    if (WN._d !== d) { WN._d = d; WN.said = 0; WN.warns = 0; WN.warnAt = -999; }
+    if (LD.arrival && LD.arrival.on) return;       // on foot, the walking model does the talking
+    if (!WN.said && d.elapsed >= WN.SAY_AT && LD.guide) {
+      WN.said = 1;
+      const s = DG.windSpeed || 0;
+      LD.guide.say(s < 0.12
+        ? 'Feel that? The air is not moving at all this morning. Nothing is going to smell us coming — on a morning like this we can get close to almost anything.'
+        : DG.windWord().charAt(0).toUpperCase() + DG.windWord().slice(1) + ', ' + DG.windHow(s)
+          + '. Worth keeping in your head: a rhino or a buffalo will have us on the wind long before it sees us, so we come at them across it or into it, never with it behind us.', 13);
+      return;
+    }
+    if (!WL || !WL.groups || !V || WN.warns >= WN.WARN_MAX || d.elapsed - WN.warnAt < WN.WARN_GAP) return;
+    const veh = GM.platform ? GM.platform() : null;
+    if (!veh || veh.isWalker) return;
+    let best = null, bs = 0;
+    for (const g of WL.groups) {
+      if (!g.active || g.kind === 'air' || g.state !== 'calm' || g.carcass || g.sedated) continue;
+      if (WN.noseOf(g.sp) < WN.WARN_NOSE) continue;
+      const dist = Math.hypot(g.x - V.x, g.z - V.z);
+      if (dist > WN.WARN_NEAR || dist < 25) continue;
+      const sc = WN.scentOn(g, veh);
+      if (sc < WN.WARN_SCENT) continue;
+      if (sc > bs) { bs = sc; best = g; }
+    }
+    if (!best || !LD.guide) return;
+    WN.warns++; WN.warnAt = d.elapsed;
+    const nm = (best.sp.name || '').toLowerCase();
+    LD.guide.say(nm.charAt(0).toUpperCase() + nm.slice(1) + ' at ' + clockOf(best.x, best.z)
+      + ', about ' + (Math.round(Math.hypot(best.x - V.x, best.z - V.z) / 10) * 10) + ' metres — and we are putting our wind straight onto them. '
+      + 'They have not looked up yet. Come round the other side of them while we still can.', 12);
+  };
+
+  WN.debug = { NOSE: WN.NOSE };
 })();
 /* ==== src/92-heli.js — the reserve's helicopter: the flight, what height costs you, and the aerial count ====
 

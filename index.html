@@ -303,6 +303,29 @@
           on the map, and switch it off to watch the difference. One snare leans the night;
           it never decides it.
         </p>
+        <!-- The wind. The hook: the thing a guide checks more often than anything else, which
+             the game modelled only for a person on foot and not for anyone in a vehicle. -->
+        <p>
+          The newest thing in it is the wind, and the reason it is worth a paragraph is that the
+          game had one all along and you could only feel it standing up. Get out on foot and the
+          wind was modelled properly &mdash; which way it blew, how it swung through the morning,
+          and the rule that being downwind undoes every clever thing you did about cover. Get
+          back in the seat and it stopped existing. So now it has a strength as well as a
+          direction, and the strength follows the day: first light is dead still, which is half
+          the reason a drive leaves in the dark, and it gets up as the ground heats and drops
+          again after dark. A misty morning is a still one &mdash; a mist does not survive a wind
+          &mdash; and that is the sort of thing we would rather you worked out than be told.
+          You can read it off the ground in front of you, because the grass and the leaves now
+          lean the way the air is going instead of wobbling in place. And it is worth something
+          to the animal, in proportion to two things that are both nearly nothing for an impala
+          on the verge: whose nose it is, and whether it has accepted the vehicle yet. A white
+          rhino will not resolve you at forty metres and will have you at four hundred downwind.
+          A giraffe saw you from the next valley and its nose was never the point. Every bird in
+          the reserve is exactly zero, which is a fact about birds rather than a shortcut. In the
+          build we measured, a rhino out in the bush went on the alert at 22 m with the wind
+          going to it and 12 m with the wind off it &mdash; and Sipho will tell you, while there
+          is still time to do something about it, to come round the other side.
+        </p>
         <div class="card__tags">
           <span class="tag tag--live">Playable</span>
           <span class="tag">WebGL2</span>
@@ -568,6 +591,25 @@
     </div>
 
     <ul class="log__list">
+      <li class="reveal"><time datetime="2027-01-02">2 Jan 2027</time>
+        <p>The wind. The game has had a proper one since the walking model went in &mdash; a
+        bearing, a drift across the morning, a scent cone, and the rule that being downwind
+        undoes everything you did about cover &mdash; and every bit of it was gated behind
+        being out of the vehicle. Checking the wind is the thing a guide does more often than
+        anything else, and for months you could not do it while driving. It now has a strength
+        that follows the hour and the sky, the veld leans with it so you can read it off the
+        ground, and a nose-led animal out in the bush uses it: a rhino downwind went on the
+        alert at 22 m against 12 m upwind, while a bird in the same spot reacted at the same
+        distance either way. Two things found on the way. The first is that
+        <code>driftWind</code> had never once run while driving &mdash; it sat below an
+        early return, so on any drive where nobody got out, the wind held its opening bearing
+        for the whole hour. Nothing could feel that, because nothing but the walker read the
+        wind, which is how a dead mechanic hides. The second is a control that failed and was
+        right to: a bird cannot be touched by any of this, so when the bird came out different
+        in the two arms of the experiment it meant the experiment was broken, not the bird. It
+        was. Both arms were reusing one animal, and the walk target it was heading for survived
+        the reset between them.</p>
+      </li>
       <li class="reveal"><time datetime="2027-01-02">2 Jan 2027</time>
         <p>The guide has been saying the same line at the end of the snare scenario for months
         &mdash; <em>mark it on the map and the anti-poaching team will sweep the line</em>
